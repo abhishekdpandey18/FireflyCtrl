@@ -48,6 +48,8 @@ export const DashboardPage: React.FC = () => {
     staged,
     applied,
     updateStaged,
+    selectHardwareMode,
+    stageSolidColor,
     connectionState,
     isSimulated,
     deviceStatus,
@@ -240,13 +242,9 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                updateStaged({
-                  mode: 'static',
-                  colorSlot: 'custom',
-                  customHex: '#F59E0B',
-                  palette: Array(7).fill('#F59E0B'),
-                  brightness: 13,
+                stageSolidColor('#F59E0B', {
                   activeThemeName: 'Night 20%',
+                  brightness: 13,
                 })
               }
               className="rounded-lg border border-slate-800 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:border-amber-400/50"
@@ -362,7 +360,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => updateStaged({ mode: m, activeThemeName: MODE_LABELS[m] })}
+                  onClick={() => selectHardwareMode(m)}
                   className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
                     staged.mode === m
                       ? 'bg-accent text-obsidian-950'
@@ -408,13 +406,14 @@ export const DashboardPage: React.FC = () => {
                   title={p.name}
                   onClick={() => {
                     pushRecentColor(p.hex);
-                    updateStaged({
-                      mode: 'static',
-                      colorSlot: 'custom',
-                      customHex: p.hex,
-                      palette: Array(7).fill(p.hex),
-                      activeThemeName: p.name,
-                    });
+                    if (p.mode === 'static') {
+                      stageSolidColor(p.hex, { activeThemeName: p.name });
+                    } else {
+                      selectHardwareMode(p.mode, {
+                        activeThemeName: p.name,
+                        colorSlot: p.colorSlot,
+                      });
+                    }
                   }}
                   className="group flex flex-col items-center gap-1 rounded-lg border border-slate-800 bg-obsidian-950 p-1.5 transition hover:border-white/40"
                 >

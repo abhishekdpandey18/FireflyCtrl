@@ -18,6 +18,7 @@ import {
   decodeStatusReport,
   normalizeEffectStatePayload,
   normalizePerKeyStatePayload,
+  resolveModeDirection,
   rgb8ToRgb6,
 } from './protocol';
 import { FireflyTransport, HidPacketRecord, SimulatedFireflyDevice } from './simulatedDevice';
@@ -103,13 +104,13 @@ export class FireflyController {
 
   public async connect(): Promise<DeviceStatus> {
     await this.transport.connect();
-    return this.probe();
+    return this.probe(true);
   }
 
   public async reconnect(): Promise<DeviceStatus | null> {
     const ok = await this.transport.reconnect();
     if (!ok) return null;
-    return this.probe();
+    return this.probe(true);
   }
 
   public async disconnect(): Promise<void> {
@@ -118,7 +119,7 @@ export class FireflyController {
   }
 
   /** Read-only firmware query (0x80) and status report read. Zero flash writes. */
-  public async probe(): Promise<DeviceStatus> {
+  public async probe(clearIfUnconfirmed = false): Promise<DeviceStatus> {
     if (!this.transport.isConnected()) {
       throw new Error('Keyboard is not connected.');
     }
@@ -182,7 +183,7 @@ export class FireflyController {
       }
 
       if (!this.transport.isSimulated) {
-        this.writeManager.reconcileDeviceStatus(status);
+        this.writeManager.reconcileDeviceStatus(status, clearIfUnconfirmed);
       }
 
       return status;
@@ -198,7 +199,7 @@ export class FireflyController {
     const mode = Math.trunc(options.mode) & 0xff;
     const brightness = clamp(Math.trunc(options.brightness ?? 48), 0, 63);
     const speed = clamp(Math.trunc(options.speed ?? 4), 1, 7);
-    const direction = mode === MODES.swirl ? 0 : options.direction ? 1 : 0;
+    const direction = resolveModeDirection(mode, options.direction ?? 0);
     const colorSlot = clamp(Math.trunc(options.colorSlot ?? 7), 0, 7);
 
     const customRgb6: RGBTuple = options.customRgb8

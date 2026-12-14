@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
+  ensureVibrantPalette,
   extractTopPalette,
   findMirroredKeyId,
   flipPerKeyMap,
@@ -35,16 +36,24 @@ describe('Color Tools & Matrix Transforms', () => {
     }
   });
 
-  it('extracts 7 dominant non-black colors from a per-key map', () => {
+  it('extracts 7 dominant vibrant non-dark colors and restores monochrome palettes', () => {
     const palette = extractTopPalette({
       W: '#FF007F',
       A: '#FF007F',
       S: '#00E5FF',
       D: '#000000',
+      Q: '#050B18',
+      E: '#0A0E2A',
     });
     expect(palette).toHaveLength(7);
     expect(palette[0]).toBe('#FF007F');
     expect(palette[1]).toBe('#00E5FF');
+    expect(palette).not.toContain('#050B18');
+    expect(palette).not.toContain('#0A0E2A');
+
+    const restored = ensureVibrantPalette(Array(7).fill('#FFFFFF'));
+    expect(new Set(restored).size).toBeGreaterThanOrEqual(3);
+    expect(restored[6]).toBe('#FFFFFF');
   });
 
   it('mirrors keys symmetrically across the GK-37 layout and flips horizontally/vertically', () => {

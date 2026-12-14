@@ -9,11 +9,13 @@ import {
   ColorSlotName,
   DeviceStatus,
   MODES,
+  MODE_LABELS,
   ModeName,
   RGBTuple,
   hexToRgb8,
   normalizeEffectStatePayload,
   normalizePerKeyStatePayload,
+  resolveModeDirection,
 } from '../hardware/protocol';
 import { HidPacketRecord, SimulatedFireflyDevice } from '../hardware/simulatedDevice';
 import {
@@ -35,7 +37,7 @@ import {
 } from '../effects/animationEngine';
 import { DEFAULT_PALETTE_HEX } from '../effects/presets';
 import { generatePerKeyDesign } from '../effects/generators';
-import { generateSmartRandomPalette } from '../utils/colorTools';
+import { ensureVibrantPalette, generateSmartRandomPalette } from '../utils/colorTools';
 
 export type NavSection =
   | 'dashboard'
@@ -99,6 +101,21 @@ interface StudioContextValue {
   isApplying: boolean;
   lastSyncAt: number | null;
   updateStaged: (patch: Partial<StagedLightingState>, recordUndo?: boolean) => void;
+  selectHardwareMode: (
+    mode: ModeName,
+    options?: {
+      activeThemeName?: string;
+      palette?: string[];
+      colorSlot?: ColorSlotName;
+      speed?: number;
+      direction?: number;
+      brightness?: number;
+    }
+  ) => void;
+  stageSolidColor: (
+    hex: string,
+    options?: { activeThemeName?: string; brightness?: number }
+  ) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -604,6 +621,93 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const selectHardwareMode = useCallback(
+    (
+      mode: ModeName,
+      options?: {
+        activeThemeName?: string;
+        palette?: string[];
+        colorSlot?: ColorSlotName;
+        speed?: number;
+        direction?: number;
+        brightness?: number;
+      }
+    ) => {
+      setStaged((prev) => {
+        setUndoStack((hist) => [...hist.slice(-(MAX_UNDO_HISTORY - 1)), cloneStaged(prev)]);
+        setRedoStack([]);
+
+        const nextBrightness =
+          options?.brightness !== undefined
+            ? options.brightness
+            : prev.brightness > 0
+            ? prev.brightness
+            : preferences.defaultBrightness || 56;
+
+        let nextColorSlot = options?.colorSlot ?? prev.colorSlot;
+        if (!options?.colorSlot) {
+          if (mode === 'static') {
+            if (prev.colorSlot === 'rainbow') nextColorSlot = 'custom';
+          } else if (mode !== 'per_key') {
+            if (prev.colorSlot === 'custom' && prev.mode !== mode) {
+              nextColorSlot = 'rainbow';
+            }
+          }
+        }
+
+        const nextPalette = options?.palette
+          ? [...options.palette.slice(0, 7)]
+          : mode !== 'static' && mode !== 'per_key'
+          ? ensureVibrantPalette(prev.palette, DEFAULT_PALETTE_HEX)
+          : prev.palette;
+
+        const nextDirection =
+          options?.direction !== undefined
+            ? resolveModeDirection(MODES[mode], options.direction)
+            : resolveModeDirection(MODES[mode], prev.direction);
+
+        return {
+          ...prev,
+          mode,
+          brightness: nextBrightness,
+          speed: options?.speed ?? prev.speed,
+          direction: nextDirection,
+          colorSlot: nextColorSlot,
+          palette: nextPalette,
+          activeThemeName: options?.activeThemeName ?? MODE_LABELS[mode],
+        };
+      });
+    },
+    [preferences.defaultBrightness]
+  );
+
+  const stageSolidColor = useCallback(
+    (hex: string, options?: { activeThemeName?: string; brightness?: number }) => {
+      const cleanHex = hex.toUpperCase();
+      setStaged((prev) => {
+        setUndoStack((hist) => [...hist.slice(-(MAX_UNDO_HISTORY - 1)), cloneStaged(prev)]);
+        setRedoStack([]);
+        const nextPalette = ensureVibrantPalette(prev.palette, DEFAULT_PALETTE_HEX);
+        nextPalette[6] = cleanHex;
+        return {
+          ...prev,
+          mode: 'static',
+          colorSlot: 'custom',
+          customHex: cleanHex,
+          palette: nextPalette,
+          brightness:
+            options?.brightness !== undefined
+              ? options.brightness
+              : prev.brightness > 0
+              ? prev.brightness
+              : preferences.defaultBrightness || 56,
+          activeThemeName: options?.activeThemeName ?? `Solid ${cleanHex}`,
+        };
+      });
+    },
+    [preferences.defaultBrightness]
+  );
+
   const undo = useCallback(() => {
     setUndoStack((hist) => {
       if (hist.length === 0) return hist;
@@ -1101,6 +1205,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isApplying,
     lastSyncAt,
     updateStaged,
+    selectHardwareMode,
+    stageSolidColor,
     undo,
     redo,
     canUndo: undoStack.length > 0,

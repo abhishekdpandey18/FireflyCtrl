@@ -276,11 +276,22 @@ export class FlashWriteManager {
 
   /**
    * Reconcile cached hardware state against a live status input report from the keyboard.
-   * If the physical keyboard diverged externally (e.g. Fn keys), clear cached hash while
-   * keeping rolling write timestamps intact.
+   * If the physical keyboard diverged externally (e.g. Fn keys), or if a fresh connection
+   * produced no status report (`confirmOnMissing`), clear cached hash while keeping rolling
+   * write timestamps intact.
    */
-  public reconcileDeviceStatus(status: DeviceStatus): boolean {
-    if (status.mode === null || !this.lastDeviceSummary) {
+  public reconcileDeviceStatus(status: DeviceStatus, clearIfUnconfirmed = false): boolean {
+    if (status.mode === null) {
+      if (clearIfUnconfirmed && this.lastStateHash !== null) {
+        this.lastStateHash = null;
+        this.lastDeviceSummary = null;
+        this.persist();
+        this.emit();
+        return true;
+      }
+      return false;
+    }
+    if (!this.lastDeviceSummary) {
       return false;
     }
     const prev = this.lastDeviceSummary;

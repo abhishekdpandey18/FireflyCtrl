@@ -212,6 +212,19 @@ export const DeviceModal: React.FC = () => {
                   </code>
                 </div>
               )}
+              {deviceStatus?.rawStatus && (
+                <div className="col-span-2 border-t border-slate-800/80 pt-2 sm:col-span-4">
+                  <span className="text-slate-500">0x04 Status: </span>
+                  <code className="font-mono text-[11px] text-accent">
+                    {deviceStatus.rawStatus}
+                  </code>
+                  {deviceStatus.mode !== null && (
+                    <span className="ml-2 font-mono text-[10px] text-slate-400">
+                      (MM=0x{deviceStatus.mode.toString(16).padStart(2, '0')} BB={deviceStatus.brightness ?? '-'} SS={deviceStatus.speed ?? '-'} DD={deviceStatus.direction ?? '-'} CC={deviceStatus.colorSlot ?? '-'})
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Linux udev one-click copy card */}

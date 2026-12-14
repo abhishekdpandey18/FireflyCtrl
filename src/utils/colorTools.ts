@@ -109,18 +109,70 @@ export function generateHarmonyPalette(baseHex: string, kind: HarmonyKind): stri
   }
 }
 
-/** Extract 7 dominant distinct colours from a per-key map (useful for converting animations to HW 7-slot palettes). */
+const DEFAULT_VIBRANT_FALLBACK = [
+  '#FF0000',
+  '#FF8800',
+  '#FFFF00',
+  '#00FF00',
+  '#00FFFF',
+  '#0044FF',
+  '#FF00FF',
+];
+
+function isDarkBackgroundHex(hex: string): boolean {
+  try {
+    const [r, g, b] = hexToRgb8(hex);
+    const maxChan = Math.max(r, g, b);
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return maxChan < 48 || lum < 0.09;
+  } catch {
+    return true;
+  }
+}
+
+/** Check whether a 7-slot palette contains multiple distinct visible colours. */
+export function hasMultiColorPalette(palette: string[]): boolean {
+  if (!Array.isArray(palette) || palette.length < 7) return false;
+  const visible = new Set(
+    palette.map((hx) => hx.toUpperCase()).filter((hx) => !isDarkBackgroundHex(hx))
+  );
+  return visible.size >= 3;
+}
+
+/** Ensure a 7-slot palette has vibrant multi-colour slots (preserving slot 6 if already bright). */
+export function ensureVibrantPalette(
+  palette: string[],
+  fallback: string[] = DEFAULT_VIBRANT_FALLBACK
+): string[] {
+  if (hasMultiColorPalette(palette)) {
+    return [...palette.slice(0, 7)];
+  }
+  const base = fallback.length === 7 ? [...fallback] : [...DEFAULT_VIBRANT_FALLBACK];
+  const slot6 = palette[6];
+  if (slot6 && !isDarkBackgroundHex(slot6)) {
+    base[6] = slot6.toUpperCase();
+  }
+  return base;
+}
+
+/** Extract 7 dominant vibrant colours from a per-key map (skipping dark background fills). */
 export function extractTopPalette(perKey: Record<string, string>, fallback = '#00E5FF'): string[] {
   const counts = new Map<string, number>();
   for (const hex of Object.values(perKey)) {
     const up = hex.toUpperCase();
-    if (up === '#000000' || up === '#141926' || up === '#182032') continue;
+    if (up === '#000000' || up === '#141926' || up === '#182032' || isDarkBackgroundHex(up)) continue;
     counts.set(up, (counts.get(up) ?? 0) + 1);
   }
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   const result = sorted.slice(0, 7);
+  let padIdx = 0;
   while (result.length < 7) {
-    result.push(result[result.length - 1] ?? fallback);
+    if (sorted.length > 0) {
+      result.push(sorted[padIdx % sorted.length]);
+    } else {
+      result.push(fallback);
+    }
+    padIdx++;
   }
   return result;
 }

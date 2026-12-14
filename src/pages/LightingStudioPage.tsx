@@ -37,6 +37,8 @@ export const LightingStudioPage: React.FC = () => {
   const {
     staged,
     updateStaged,
+    selectHardwareMode,
+    stageSolidColor,
     preferences,
     ledMapping,
     pushRecentColor,
@@ -79,15 +81,7 @@ export const LightingStudioPage: React.FC = () => {
       updateStaged({ mode: 'per_key', perKey: nextPerKey });
     } else {
       pushRecentColor(activeColor);
-      const nextPal = [...staged.palette];
-      nextPal[6] = activeColor;
-      updateStaged({
-        mode: 'static',
-        colorSlot: 'custom',
-        customHex: activeColor,
-        palette: nextPal,
-        activeThemeName: `Solid ${activeColor}`,
-      });
+      stageSolidColor(activeColor, { activeThemeName: `Solid ${activeColor}` });
     }
   };
 
@@ -138,7 +132,7 @@ export const LightingStudioPage: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <select
               value={staged.mode}
-              onChange={(e) => updateStaged({ mode: e.target.value as ModeName })}
+              onChange={(e) => selectHardwareMode(e.target.value as ModeName)}
               className="studio-input py-1 text-[11px]"
             >
               {HARDWARE_MODES.map((m) => (

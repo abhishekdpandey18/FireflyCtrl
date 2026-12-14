@@ -124,5 +124,13 @@ describe('Holtek 04D9:A1CD Protocol (Exact Python Parity)', () => {
     const pkA = normalizePerKeyStatePayload({ 5: [255, 0, 128], 10: [0, 0, 0] }, 63);
     const pkB = normalizePerKeyStatePayload({ 5: [255, 0, 128] }, 63);
     expect(hashStatePayload(pkA)).toBe(hashStatePayload(pkB));
+
+    // Non-directional modes (little_stars, reactive, static, swirl, etc.) force direction=0
+    expect(buildModeCmd(MODES.little_stars, 60, 5, 1, 7)[4]).toBe(0);
+    expect(buildModeCmd(MODES.reactive, 60, 5, 1, 7)[4]).toBe(0);
+    expect(buildModeCmd(MODES.static, 60, 5, 1, 6)[4]).toBe(0);
+    // Directional modes preserve direction=1
+    expect(buildModeCmd(MODES.wave, 60, 5, 1, 7)[4]).toBe(1);
+    expect(buildModeCmd(MODES.wave_diagonal, 60, 5, 1, 7)[4]).toBe(1);
   });
 });

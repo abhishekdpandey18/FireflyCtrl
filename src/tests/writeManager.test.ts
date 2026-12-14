@@ -184,6 +184,29 @@ describe('FlashWriteManager Safety Guards & Coalescing', () => {
     expect(wm.lastStateHash).toBeNull();
     // Safeguard rolling timestamp must NOT be wiped
     expect(wm.getWritesLastHour(now + 5)).toBe(1);
+
+    // On a fresh connect with unconfirmed status (mode=null), clear stale cache while keeping history
+    const p2 = wm.checkAndPrepare({ mode: MODES.wave }, false, now + 10);
+    wm.recordWrite(p2.stateHash, now + 10);
+    expect(
+      wm.reconcileDeviceStatus(
+        {
+          connected: true,
+          firmwareVersion: '0x0401',
+          mode: null,
+          brightness: null,
+          speed: null,
+          direction: null,
+          colorSlot: null,
+          rawHello: null,
+          rawStatus: null,
+          usbInfo: null,
+        },
+        true
+      )
+    ).toBe(true);
+    expect(wm.lastStateHash).toBeNull();
+    expect(wm.getWritesLastHour(now + 12)).toBe(2);
   });
 
   it('derives concise communication status without alarming warnings', () => {

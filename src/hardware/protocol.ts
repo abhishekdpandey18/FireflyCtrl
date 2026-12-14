@@ -159,6 +159,20 @@ export function buildFeatureCmd(
   ]);
 }
 
+/** Modes whose hardware animation supports a left/right direction flag (`DD`). */
+export const DIRECTIONAL_MODE_IDS: ReadonlySet<number> = new Set<number>([
+  MODES.wave,
+  MODES.wave_diagonal,
+  MODES.laser,
+  MODES.raindrop,
+]);
+
+export function resolveModeDirection(mode: number, direction: number): 0 | 1 {
+  const m = Math.trunc(mode) & 0xff;
+  if (!DIRECTIONAL_MODE_IDS.has(m)) return 0;
+  return direction ? 1 : 0;
+}
+
 /** Build 0x08 mode feature report: 08 MM BB SS DD CC C4 3B. */
 export function buildModeCmd(
   mode: number,
@@ -169,7 +183,7 @@ export function buildModeCmd(
 ): Uint8Array {
   const bb = clamp(Math.trunc(brightness), 0, 63);
   const ss = clamp(Math.trunc(speed), 1, 7);
-  const dd = Math.trunc(mode) === MODES.swirl ? 0 : direction ? 1 : 0;
+  const dd = resolveModeDirection(mode, direction);
   const cc = clamp(Math.trunc(colorSlot), 0, 7);
   return new Uint8Array([0x08, Math.trunc(mode) & 0xff, bb, ss, dd, cc, 0xc4, 0x3b]);
 }
@@ -297,7 +311,7 @@ export function normalizeEffectStatePayload(spec: EffectHardwareSpec): Record<st
   const mode = Math.trunc(spec.mode) & 0xff;
   const brightness = clamp(Math.trunc(spec.brightness ?? 48), 0, 63);
   const speed = clamp(Math.trunc(spec.speed ?? 4), 1, 7);
-  const direction = mode === MODES.swirl ? 0 : spec.direction ? 1 : 0;
+  const direction = resolveModeDirection(mode, spec.direction ?? 0);
   const colorSlot = clamp(Math.trunc(spec.colorSlot ?? 7), 0, 7);
 
   const customRgb6: RGBTuple = spec.customRgb8

@@ -28,6 +28,7 @@ import {
 } from '../effects/animationEngine';
 import {
   ANIMATION_PRESET_NAMES,
+  ANIMATION_PRESET_PALETTES,
   AnimationDirection,
   EasingCurve,
   PRESET_TO_FIRMWARE_MODE,
@@ -35,7 +36,8 @@ import {
 } from '../effects/generators';
 import { GK37_KEYS } from '../keyboard/layout';
 import { MODE_LABELS, ModeName } from '../hardware/protocol';
-import { extractTopPalette } from '../utils/colorTools';
+import { ensureVibrantPalette, extractTopPalette } from '../utils/colorTools';
+import { DEFAULT_PALETTE_HEX } from '../effects/presets';
 
 const FIRMWARE_ANIMATION_MODES: ModeName[] = [
   'wave',
@@ -53,7 +55,7 @@ const FIRMWARE_ANIMATION_MODES: ModeName[] = [
 ];
 
 export const AnimationStudioPage: React.FC = () => {
-  const { animations, saveAnimationProject, staged, updateStaged, preferences, notify } = useStudio();
+  const { animations, saveAnimationProject, staged, updateStaged, selectHardwareMode, preferences, notify } = useStudio();
 
   const [project, setProject] = useState<AnimationProjectData>(() =>
     animations[0] ? { ...animations[0] } : createProjectFromPreset('Cyberpunk', 8, 260)
@@ -144,6 +146,21 @@ export const AnimationStudioPage: React.FC = () => {
     0
   );
 
+  const buildPresetHwPalette = (presetName: string, frameColors?: Record<string, string>): string[] => {
+    const stops = ANIMATION_PRESET_PALETTES[presetName];
+    if (stops && stops.length > 0) {
+      const synthetic: Record<string, string> = {};
+      stops.forEach((hx, i) => {
+        synthetic[String(i)] = hx;
+      });
+      const extracted = extractTopPalette(synthetic);
+      if (extracted.some((c) => c !== '#00E5FF')) {
+        return ensureVibrantPalette(extracted, DEFAULT_PALETTE_HEX);
+      }
+    }
+    return ensureVibrantPalette(extractTopPalette(frameColors ?? {}), DEFAULT_PALETTE_HEX);
+  };
+
   const loadPreset = (name: string) => {
     setIsPlaying(false);
     elapsedRef.current = 0;
@@ -151,6 +168,14 @@ export const AnimationStudioPage: React.FC = () => {
     setProject(next);
     setActiveFrameIdx(0);
     setLiveColors(next.frames[0]?.colors ?? {});
+
+    const bestMode: ModeName = PRESET_TO_FIRMWARE_MODE[name] ?? 'wave';
+    selectHardwareMode(bestMode, {
+      palette: buildPresetHwPalette(name, next.frames[0]?.colors),
+      colorSlot: 'rainbow',
+      direction: project.direction === 'right_to_left' ? 1 : 0,
+      activeThemeName: `${name} (${MODE_LABELS[bestMode]})`,
+    });
   };
 
   const addFrame = () => {
@@ -207,17 +232,20 @@ export const AnimationStudioPage: React.FC = () => {
   };
 
   const convertToHardwareFirmware = () => {
-    const pal = extractTopPalette(activeFrame?.colors ?? {});
+    const pal = ensureVibrantPalette(
+      extractTopPalette(activeFrame?.colors ?? {}),
+      buildPresetHwPalette(project.name, activeFrame?.colors)
+    );
     const bestMode: ModeName = PRESET_TO_FIRMWARE_MODE[project.name] ?? 'wave';
-    updateStaged({
-      mode: bestMode,
+    selectHardwareMode(bestMode, {
       palette: pal,
       colorSlot: 'rainbow',
       speed: Math.min(7, Math.max(1, Math.round(project.speedMultiplier * 4))),
+      direction: project.direction === 'right_to_left' ? 1 : 0,
       activeThemeName: `${project.name} (HW ${MODE_LABELS[bestMode]})`,
     });
     notify(
-      `Mapped "${project.name}" to verified GK-37 MCU mode "${MODE_LABELS[bestMode]}" with extracted 7-slot palette. Click Apply to run natively on hardware (zero USB streaming).`,
+      `Staged "${project.name}" as ${MODE_LABELS[bestMode]}. Click Apply to send to keyboard.`,
       'success'
     );
   };
@@ -545,13 +573,12 @@ export const AnimationStudioPage: React.FC = () => {
               <button
                 key={m}
                 type="button"
-                onClick={() => {
-                  updateStaged({
-                    mode: m,
-                    colorSlot: 'rainbow',
+                onClick={() =>
+                  selectHardwareMode(m, {
+                    colorSlot: m === 'static' ? 'custom' : 'rainbow',
                     activeThemeName: `HW ${MODE_LABELS[m]}`,
-                  });
-                }}
+                  })
+                }
                 className={`rounded-lg border px-2 py-1.5 text-left text-[10px] font-semibold transition ${
                   staged.mode === m
                     ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
