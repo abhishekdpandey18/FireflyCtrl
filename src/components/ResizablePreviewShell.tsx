@@ -7,9 +7,10 @@ export const MAX_PREVIEW_HEIGHT = 340;
 export const DEFAULT_PREVIEW_HEIGHT = 195;
 
 const SIZE_PRESETS = [
-  { label: 'S', px: 135 },
+  { label: 'S', px: 130 },
   { label: 'M', px: 195 },
-  { label: 'L', px: 275 },
+  { label: 'L', px: 265 },
+  { label: 'XL', px: 330 },
 ] as const;
 
 interface ResizablePreviewShellProps {
@@ -114,7 +115,7 @@ export const ResizablePreviewShell: React.FC<ResizablePreviewShellProps> = ({
               </button>
             );
           })}
-          <span className="px-1 font-mono text-[9px] text-slate-500">{liveHeight}px</span>
+          <span className="tabular px-1 font-mono text-[9px] text-slate-500">{liveHeight}px</span>
         </div>
       </div>
 

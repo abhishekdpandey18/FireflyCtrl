@@ -129,7 +129,26 @@ export const DashboardPage: React.FC = () => {
     [activeRenderState, phase]
   );
 
-  const flashPct = Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
+  // Estimate live 5V USB LED current draw (87 SMD RGB LEDs, ~4.5mA max per LED at full white)
+  const estPowerMa = useMemo(() => {
+    const vals = Object.values(previewColors);
+    if (vals.length === 0 || activeRenderState.brightness === 0) return 38; // MCU idle ~38mA
+    let channelSum = 0;
+    for (const hx of vals) {
+      const clean = hx.startsWith('#') ? hx.slice(1) : hx;
+      if (clean.length !== 6) continue;
+      const r = parseInt(clean.slice(0, 2), 16) || 0;
+      const g = parseInt(clean.slice(2, 4), 16) || 0;
+      const b = parseInt(clean.slice(4, 6), 16) || 0;
+      channelSum += (r + g + b) / (255 * 3);
+    }
+    const ledMa = channelSum * 4.4 * (activeRenderState.brightness / 63);
+    return Math.round(38 + ledMa);
+  }, [previewColors, activeRenderState.brightness]);
+
+  const flashPct = preferences.flashGuardBypass
+    ? 0
+    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
   const remainingWrites = Math.max(0, flashStats.maxWritesPerHour - flashStats.writesLastHour);
   const calibratedCount = Object.keys(ledMapping).length;
 
@@ -451,16 +470,22 @@ export const DashboardPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-              <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+              <div className="rounded-lg border border-white/[0.07] bg-[#080a10] p-2">
                 <div className="text-slate-500">Firmware</div>
-                <div className="font-mono font-bold text-white">
-                  {deviceStatus?.firmwareVersion ?? '0x0401'}
+                <div className="tabular font-mono font-bold text-white">
+                  {deviceStatus?.firmwareVersion?.replace(' (Simulated)', '') ?? '0x0401'}
                 </div>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+              <div className="rounded-lg border border-white/[0.07] bg-[#080a10] p-2">
                 <div className="text-slate-500">LED Map</div>
-                <div className="font-mono font-bold text-accent">{calibratedCount} / 87</div>
+                <div className="tabular font-mono font-bold text-accent">{calibratedCount}/87</div>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-[#080a10] p-2" title="Estimated 5V USB current draw (MCU + 87 RGB LEDs)">
+                <div className="text-slate-500">Est. Draw</div>
+                <div className="tabular font-mono font-bold text-emerald-300">
+                  {estPowerMa}mA
+                </div>
               </div>
             </div>
 

@@ -208,12 +208,17 @@ const StudioShell: React.FC = () => {
               <Crosshair className="h-3 w-3 text-accent" />
               <span>LED Map: {calibratedCount}/87</span>
             </button>
-            <span className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setNav('settings')}
+              title="Open FlashGuard settings"
+              className="tabular inline-flex items-center gap-1 hover:text-white"
+            >
               <ShieldCheck className="h-3 w-3 text-emerald-400" />
               <span>
                 FlashGuard: {preferences.flashGuardBypass ? 'Unlimited' : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
               </span>
-            </span>
+            </button>
           </div>
         </footer>
       </div>

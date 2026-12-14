@@ -2,7 +2,7 @@
  * Single source of truth for FireflyCtrl Web naming, versioning, and target hardware identity.
  */
 export const APP_NAME = 'FireflyCtrl Web';
-export const APP_VERSION = '2.0.3';
+export const APP_VERSION = '2.1.0';
 export const APP_FULL_TITLE = `${APP_NAME} v${APP_VERSION}`;
 export const APP_TAGLINE = 'Browser-Based RGB Keyboard Customization Studio';
 export const TARGET_DEVICE_NAME = 'Cosmic Byte Firefly CB-GK-37';

@@ -266,8 +266,8 @@ export const ProfilesPage: React.FC = () => {
             return (
               <div
                 key={prof.id}
-                className={`studio-panel flex flex-col justify-between p-4 transition ${
-                  isActive ? 'border-accent/70 ring-1 ring-accent/40' : 'hover:border-slate-700'
+                className={`studio-panel-interactive flex flex-col justify-between p-3.5 ${
+                  isActive ? 'border-accent/70 ring-1 ring-accent/35' : ''
                 }`}
               >
                 <div>
@@ -348,19 +348,32 @@ export const ProfilesPage: React.FC = () => {
                 </div>
 
                 {/* Actions */}
-                <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => loadProfileToStage(prof)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                      isActive
-                        ? 'bg-accent text-obsidian-950'
-                        : 'bg-obsidian-800 text-slate-100 hover:bg-accent hover:text-obsidian-950'
-                    }`}
-                  >
-                    <Play className="h-3 w-3" />
-                    {isActive ? 'Loaded' : 'Load Profile'}
-                  </button>
+                <div className="mt-3 flex items-center justify-between border-t border-white/[0.07] pt-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => loadProfileToStage(prof)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        isActive
+                          ? 'bg-accent text-obsidian-950'
+                          : 'border border-white/10 bg-[#161c2a] text-slate-100 hover:border-accent/60'
+                      }`}
+                    >
+                      <Play className="h-3 w-3" />
+                      {isActive ? 'Staged' : 'Stage'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadProfileToStage(prof);
+                        setTimeout(() => void applyToKeyboard(false), 40);
+                      }}
+                      title="Load theme and immediately push to connected GK-37"
+                      className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                    >
+                      Apply
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1">
                     <button

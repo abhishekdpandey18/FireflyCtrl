@@ -14,22 +14,42 @@ import {
   PanelLeftOpen,
   Crosshair,
   Search,
+  Infinity as InfinityIcon,
 } from 'lucide-react';
 import { NavSection, useStudio } from '../store/useStudioStore';
 import { APP_NAME, APP_VERSION } from '../version';
 
-const NAV_ITEMS: Array<{
-  id: NavSection;
+interface NavGroup {
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'keyboard', label: 'Keyboard Studio', icon: Keyboard },
-  { id: 'lighting', label: 'Lighting Studio', icon: Palette },
-  { id: 'animation', label: 'Animation Studio', icon: Film },
-  { id: 'effects', label: 'Effects Library', icon: Sparkles },
-  { id: 'profiles', label: 'Profiles & Themes', icon: FolderKanban },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  items: Array<{
+    id: NavSection;
+    label: string;
+    shortcut: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }>;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Studio',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', shortcut: 'Alt+1', icon: LayoutDashboard },
+      { id: 'keyboard', label: 'Keyboard Studio', shortcut: 'Alt+2', icon: Keyboard },
+      { id: 'lighting', label: 'Lighting Studio', shortcut: 'Alt+3', icon: Palette },
+      { id: 'animation', label: 'Animation Studio', shortcut: 'Alt+4', icon: Film },
+    ],
+  },
+  {
+    label: 'Library',
+    items: [
+      { id: 'effects', label: 'Effects Library', shortcut: 'Alt+5', icon: Sparkles },
+      { id: 'profiles', label: 'Profiles & Themes', shortcut: 'Alt+6', icon: FolderKanban },
+    ],
+  },
+  {
+    label: 'System',
+    items: [{ id: 'settings', label: 'Settings', shortcut: 'Alt+7', icon: Settings }],
+  },
 ];
 
 export const Sidebar: React.FC = () => {
@@ -42,31 +62,41 @@ export const Sidebar: React.FC = () => {
     isSimulated,
     deviceStatus,
     flashStats,
+    preferences,
     ledMapping,
     setDeviceModalOpen,
     setCalibrationModalOpen,
     setCommandPaletteOpen,
   } = useStudio();
 
-  const flashPct = Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
+  const flashPct = preferences.flashGuardBypass
+    ? 0
+    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
   const calCount = Object.keys(ledMapping).length;
 
   return (
     <aside
-      className={`flex flex-shrink-0 flex-col border-r border-slate-800/80 bg-obsidian-900/95 transition-all duration-200 ${
-        sidebarCollapsed ? 'w-[68px]' : 'w-56'
+      className={`flex flex-shrink-0 flex-col border-r border-white/[0.07] bg-[#0b0e16] transition-all duration-200 ${
+        sidebarCollapsed ? 'w-[64px]' : 'w-[228px]'
       }`}
     >
       {/* Brand + Collapse toggle */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2.5">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/40 shadow-glow">
-            <Keyboard className="h-5 w-5" />
+      <div className="flex h-12 items-center justify-between border-b border-white/[0.07] px-3">
+        <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent/10 text-accent">
+            <Keyboard className="h-4 w-4" />
           </div>
           {!sidebarCollapsed && (
-            <div className="truncate">
-              <div className="flex items-center gap-1.5 text-sm font-extrabold tracking-tight text-white"><span>{APP_NAME}</span><span className="rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] text-accent">v{APP_VERSION}</span></div>
-              <div className="font-mono text-[10px] text-slate-400">CB-GK-37 • WebHID</div>
+            <div className="min-w-0 truncate">
+              <div className="flex items-center gap-1.5 text-[13px] font-bold tracking-tight text-white">
+                <span className="truncate">{APP_NAME}</span>
+                <span className="rounded border border-accent/25 bg-accent/10 px-1 py-0.5 font-mono text-[9px] font-semibold text-accent">
+                  v{APP_VERSION}
+                </span>
+              </div>
+              <div className="font-mono text-[9.5px] tracking-wide text-slate-500">
+                CB-GK-37 • 04D9:A1CD
+              </div>
             </div>
           )}
         </div>
@@ -74,115 +104,134 @@ export const Sidebar: React.FC = () => {
           type="button"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-          className="rounded-lg p-1.5 text-slate-500 hover:bg-obsidian-800 hover:text-white"
+          className="rounded-md p-1 text-slate-500 transition hover:bg-white/[0.06] hover:text-slate-200"
         >
           {sidebarCollapsed ? (
-            <PanelLeftOpen className="h-4 w-4" />
+            <PanelLeftOpen className="h-3.5 w-3.5" />
           ) : (
-            <PanelLeftClose className="h-4 w-4" />
+            <PanelLeftClose className="h-3.5 w-3.5" />
           )}
         </button>
       </div>
 
-      {/* Quick Command Search pill */}
+      {/* Quick Command Search */}
       {!sidebarCollapsed && (
-        <div className="px-3 pt-3">
+        <div className="px-2.5 pt-2.5">
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950/90 px-3 py-2 text-xs text-slate-400 transition hover:border-accent/50 hover:text-slate-200"
+            className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#080a10] px-2.5 py-1.5 text-[11px] text-slate-400 transition hover:border-white/15 hover:text-slate-200"
           >
             <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5 text-accent" />
-              Quick Search...
+              <Search className="h-3.5 w-3.5 text-slate-500" />
+              Search commands...
             </span>
-            <kbd className="rounded border border-slate-700 bg-obsidian-900 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
-              Ctrl+K
-            </kbd>
+            <kbd className="studio-kbd">Ctrl+K</kbd>
           </button>
         </div>
       )}
 
-      {/* Navigation */}
-      <nav className="flex-1 space-y-1 p-3">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const active = nav === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setNav(id)}
-              title={sidebarCollapsed ? label : undefined}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                sidebarCollapsed ? 'justify-center' : ''
-              } ${
-                active
-                  ? 'bg-accent/15 text-white ring-1 ring-accent/40 shadow-glow'
-                  : 'text-slate-400 hover:bg-obsidian-800 hover:text-slate-100'
-              }`}
-            >
-              <Icon
-                className={`h-4 w-4 flex-shrink-0 ${
-                  active ? 'text-accent' : 'text-slate-500 group-hover:text-slate-300'
-                }`}
-              />
-              {!sidebarCollapsed && <span className="truncate">{label}</span>}
-            </button>
-          );
-        })}
+      {/* Categorized Navigation */}
+      <nav className="flex-1 space-y-3 overflow-y-auto px-2.5 py-2.5">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="space-y-0.5">
+            {!sidebarCollapsed && (
+              <div className="px-2 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                {group.label}
+              </div>
+            )}
+            {group.items.map(({ id, label, shortcut, icon: Icon }) => {
+              const active = nav === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setNav(id)}
+                  title={sidebarCollapsed ? `${label} (${shortcut})` : undefined}
+                  className={`group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    sidebarCollapsed ? 'justify-center' : 'justify-between'
+                  } ${
+                    active
+                      ? 'bg-white/[0.07] text-white'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-accent" />
+                  )}
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Icon
+                      className={`h-3.5 w-3.5 flex-shrink-0 transition ${
+                        active ? 'text-accent' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
+                    />
+                    {!sidebarCollapsed && <span className="truncate">{label}</span>}
+                  </span>
+                  {!sidebarCollapsed && (
+                    <span className="font-mono text-[9px] text-slate-600 opacity-0 transition group-hover:opacity-100">
+                      {shortcut}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
 
-        {/* Guided Calibration Wizard quick launcher */}
-        <button
-          type="button"
-          onClick={() => setCalibrationModalOpen(true)}
-          title="Guided LED Calibration Wizard"
-          className={`mt-2 flex w-full items-center gap-3 rounded-xl border border-dashed border-slate-700/90 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-accent/60 hover:bg-accent/10 hover:text-white ${
-            sidebarCollapsed ? 'justify-center' : 'justify-between'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <Crosshair className="h-4 w-4 flex-shrink-0 text-accent" />
-            {!sidebarCollapsed && <span>LED Calibration</span>}
-          </span>
-          {!sidebarCollapsed && (
-            <span className="rounded-md bg-obsidian-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-              {calCount}/87
+        {/* Calibration Studio Launcher */}
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setCalibrationModalOpen(true)}
+            title="Smart LED Calibration Studio"
+            className={`flex w-full items-center gap-2.5 rounded-lg border border-dashed border-white/10 bg-white/[0.015] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-accent/50 hover:bg-accent/10 hover:text-white ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Crosshair className="h-3.5 w-3.5 flex-shrink-0 text-accent" />
+              {!sidebarCollapsed && <span>LED Calibration</span>}
             </span>
-          )}
-        </button>
+            {!sidebarCollapsed && (
+              <span className="tabular rounded bg-[#080a10] px-1.5 py-0.5 font-mono text-[9.5px] text-slate-400">
+                {calCount}/87
+              </span>
+            )}
+          </button>
+        </div>
       </nav>
 
-      {/* Bottom Hardware & FlashGuard cards */}
-      <div className="space-y-2 border-t border-slate-800/80 p-2.5">
+      {/* Bottom Hardware & FlashGuard Telemetry */}
+      <div className="space-y-2 border-t border-white/[0.07] p-2.5">
         <button
           type="button"
           onClick={() => setDeviceModalOpen(true)}
           title="Device Connection & Diagnostics"
-          className={`w-full rounded-xl border border-slate-800 bg-obsidian-950/90 p-2.5 text-left transition hover:border-accent/50 ${
+          className={`w-full rounded-lg border border-white/[0.08] bg-[#080a10] p-2 text-left transition hover:border-accent/45 ${
             sidebarCollapsed ? 'flex justify-center' : ''
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
               {isSimulated ? (
-                <Cpu className="h-4 w-4 text-amber-400" />
+                <Cpu className="h-3.5 w-3.5 text-amber-400" />
               ) : (
-                <Usb className="h-4 w-4 text-accent" />
+                <Usb className="h-3.5 w-3.5 text-accent" />
               )}
               {!sidebarCollapsed &&
                 (connectionState === 'connected'
                   ? isSimulated
                     ? 'Simulated GK-37'
                     : 'GK-37 Connected'
-                  : 'No Device')}
+                  : 'Disconnected')}
             </span>
             {!sidebarCollapsed && (
               <span
-                className={`h-2.5 w-2.5 rounded-full ${
+                className={`h-2 w-2 rounded-full ${
                   connectionState === 'connected'
                     ? isSimulated
-                      ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
-                      : 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
                     : connectionState === 'error'
                     ? 'bg-rose-500'
                     : 'bg-slate-600'
@@ -191,39 +240,54 @@ export const Sidebar: React.FC = () => {
             )}
           </div>
           {!sidebarCollapsed && (
-            <div className="mt-1 font-mono text-[10px] text-slate-400">
+            <div className="mt-1 truncate font-mono text-[9.5px] text-slate-500">
               {connectionState === 'connected'
-                ? `FW ${deviceStatus?.firmwareVersion ?? '0x0401'} • 04D9:A1CD`
-                : 'Click to connect via WebHID'}
+                ? `FW ${deviceStatus?.firmwareVersion ?? '0x0401'}`
+                : 'Click to connect WebHID'}
             </div>
           )}
         </button>
 
         {!sidebarCollapsed && (
-          <div className="rounded-xl border border-slate-800/90 bg-obsidian-950/75 p-2.5">
-            <div className="flex items-center justify-between text-[11px]">
+          <button
+            type="button"
+            onClick={() => setNav('settings')}
+            title="Configure FlashGuard in Settings"
+            className="w-full rounded-lg border border-white/[0.07] bg-[#080a10] p-2 text-left transition hover:border-white/15"
+          >
+            <div className="flex items-center justify-between text-[10.5px]">
               <span className="flex items-center gap-1.5 font-semibold text-slate-300">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                {preferences.flashGuardBypass ? (
+                  <InfinityIcon className="h-3.5 w-3.5 text-accent" />
+                ) : (
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                )}
                 FlashGuard
               </span>
-              <span className="font-mono text-slate-400">
-                {flashStats.writesLastHour}/{flashStats.maxWritesPerHour}/hr
+              <span className="tabular font-mono text-[10px] text-slate-400">
+                {preferences.flashGuardBypass
+                  ? 'Unlimited'
+                  : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
               </span>
             </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  flashPct > 80 ? 'bg-rose-500' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
-                }`}
-                style={{ width: `${Math.max(4, flashPct)}%` }}
-              />
-            </div>
-            <div className="mt-1 text-[10px] text-slate-500">
-              {flashStats.secondsUntilNextWrite > 0
+            {!preferences.flashGuardBypass && (
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800/90">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    flashPct > 80 ? 'bg-rose-500' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.max(4, flashPct)}%` }}
+                />
+              </div>
+            )}
+            <div className="mt-1 text-[9.5px] text-slate-500">
+              {preferences.flashGuardBypass
+                ? 'Cap disabled • Dedupe active'
+                : flashStats.secondsUntilNextWrite > 0
                 ? `Cooldown: ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
-                : 'Ready • Preview uses 0 writes'}
+                : 'Ready • 0 writes on preview'}
             </div>
-          </div>
+          </button>
         )}
       </div>
     </aside>
