@@ -1,0 +1,754 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { FireflyController } from '../hardware/controller';
+import { LedMappingManager } from '../hardware/ledMapping';
+import {
+  ColorSlotName,
+  DeviceStatus,
+  MODES,
+  ModeName,
+  RGBTuple,
+  hexToRgb8,
+} from '../hardware/protocol';
+import { HidPacketRecord, SimulatedFireflyDevice } from '../hardware/simulatedDevice';
+import { FlashWriteManager, FlashWriteSnapshot, canonicalJson } from '../hardware/writeManager';
+import {
+  DEFAULT_PREFERENCES,
+  FireflyProfile,
+  UserPreferences,
+  fireflyDb,
+} from '../storage/db';
+import {
+  AnimationProjectData,
+  createProjectFromPreset,
+} from '../effects/animationEngine';
+import { DEFAULT_PALETTE_HEX } from '../effects/presets';
+import { generatePerKeyDesign } from '../effects/generators';
+
+export type NavSection =
+  | 'dashboard'
+  | 'keyboard'
+  | 'lighting'
+  | 'animation'
+  | 'effects'
+  | 'profiles'
+  | 'settings';
+
+export interface StagedLightingState {
+  mode: ModeName;
+  brightness: number; // 0..63
+  speed: number; // 1..7
+  direction: number; // 0 | 1
+  colorSlot: ColorSlotName;
+  customHex: string;
+  palette: string[]; // 7 hex colors
+  perKey: Record<string, string>;
+  activeThemeName: string;
+}
+
+export interface ToastMessage {
+  id: string;
+  kind: 'info' | 'success' | 'warning' | 'error';
+  text: string;
+}
+
+interface StudioContextValue {
+  nav: NavSection;
+  setNav: (nav: NavSection) => void;
+  deviceModalOpen: boolean;
+  setDeviceModalOpen: (open: boolean) => void;
+
+  // Device & Hardware
+  connectionState: 'disconnected' | 'connecting' | 'connected' | 'error';
+  deviceStatus: DeviceStatus | null;
+  connectionError: string | null;
+  isSimulated: boolean;
+  packetLog: HidPacketRecord[];
+  clearPacketLog: () => void;
+  connectWebHid: () => Promise<void>;
+  connectSimulated: () => Promise<void>;
+  reconnectDevice: () => Promise<void>;
+  disconnectDevice: () => Promise<void>;
+  refreshStatus: () => Promise<void>;
+
+  // Staged vs Hardware state
+  staged: StagedLightingState;
+  applied: StagedLightingState | null;
+  hasUnappliedChanges: boolean;
+  isApplying: boolean;
+  lastSyncAt: number | null;
+  updateStaged: (patch: Partial<StagedLightingState>) => void;
+  revertStaged: () => void;
+  applyToKeyboard: (force?: boolean) => Promise<boolean>;
+
+  // Flash Guard
+  flashStats: FlashWriteSnapshot;
+  resetFlashDedupe: () => void;
+
+  // LED Mapping
+  ledMapping: Record<string, number>;
+  setKeyLedIndex: (keyId: string, ledIndex: number) => void;
+  clearKeyLedIndex: (keyId: string) => void;
+  resetAllLedMappings: () => void;
+  importLedMapping: (map: Record<string, number>) => void;
+
+  // Profiles & Animations (IndexedDB)
+  profiles: FireflyProfile[];
+  activeProfileId: string | null;
+  loadProfileToStage: (profile: FireflyProfile) => void;
+  saveCurrentAsProfile: (name: string) => Promise<FireflyProfile>;
+  renameProfile: (id: string, newName: string) => Promise<void>;
+  duplicateProfile: (id: string) => Promise<void>;
+  deleteProfile: (id: string) => Promise<void>;
+  toggleFavoriteProfile: (id: string) => Promise<void>;
+  importProfileObj: (profile: FireflyProfile) => Promise<void>;
+
+  animations: AnimationProjectData[];
+  saveAnimationProject: (proj: AnimationProjectData) => Promise<void>;
+  deleteAnimationProject: (id: string) => Promise<void>;
+
+  // Preferences & Toasts
+  preferences: UserPreferences;
+  updatePreferences: (patch: Partial<UserPreferences>) => void;
+  pushRecentColor: (hex: string) => void;
+  toggleFavoriteColor: (hex: string) => void;
+  toggleFavoriteEffect: (effectId: string) => void;
+  toasts: ToastMessage[];
+  notify: (text: string, kind?: ToastMessage['kind']) => void;
+  dismissToast: (id: string) => void;
+}
+
+const INITIAL_STAGED: StagedLightingState = {
+  mode: 'wave_diagonal',
+  brightness: 63,
+  speed: 6,
+  direction: 0,
+  colorSlot: 'rainbow',
+  customHex: '#00E5FF',
+  palette: ['#FF007F', '#00F0FF', '#FCE803', '#A855F7', '#00E5FF', '#FF2A85', '#FFFFFF'],
+  perKey: generatePerKeyDesign('Cyberpunk 2077'),
+  activeThemeName: 'Cyberpunk',
+};
+
+const StudioContext = createContext<StudioContextValue | null>(null);
+
+function applyAccentCssVar(hex: string): void {
+  try {
+    const [r, g, b] = hexToRgb8(hex);
+    document.documentElement.style.setProperty('--accent-rgb', `${r} ${g} ${b}`);
+  } catch {
+    document.documentElement.style.setProperty('--accent-rgb', '0 229 255');
+  }
+}
+
+export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [nav, setNav] = useState<NavSection>('dashboard');
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+
+  const [connectionState, setConnectionState] = useState<
+    'disconnected' | 'connecting' | 'connected' | 'error'
+  >('disconnected');
+  const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [isSimulated, setIsSimulated] = useState(false);
+  const [packetLog, setPacketLog] = useState<HidPacketRecord[]>([]);
+
+  const [staged, setStaged] = useState<StagedLightingState>(INITIAL_STAGED);
+  const [applied, setApplied] = useState<StagedLightingState | null>(null);
+  const [isApplying, setIsApplying] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+
+  const [profiles, setProfiles] = useState<FireflyProfile[]>([]);
+  const [animations, setAnimations] = useState<AnimationProjectData[]>([]);
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [ledMapping, setLedMapping] = useState<Record<string, number>>({});
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const writeManagerRef = useRef<FlashWriteManager | null>(null);
+  const controllerRef = useRef<FireflyController | null>(null);
+  const ledManagerRef = useRef<LedMappingManager | null>(null);
+
+  if (!writeManagerRef.current) {
+    writeManagerRef.current = new FlashWriteManager({
+      minIntervalSec: 2.0,
+      maxWritesPerHour: 60,
+      persistence: {
+        load: () => fireflyDb.getFlashHistory(),
+        save: (data) => fireflyDb.saveFlashHistory(data),
+      },
+    });
+  }
+
+  if (!ledManagerRef.current) {
+    ledManagerRef.current = new LedMappingManager({}, (data) => fireflyDb.saveLedMapping(data));
+  }
+
+  const [flashStats, setFlashStats] = useState<FlashWriteSnapshot>(() =>
+    writeManagerRef.current!.getSnapshot()
+  );
+
+  const notify = useCallback((text: string, kind: ToastMessage['kind'] = 'info') => {
+    const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  if (!controllerRef.current) {
+    controllerRef.current = new FireflyController({
+      writeManager: writeManagerRef.current,
+      onDisconnect: () => {
+        setConnectionState('disconnected');
+        setDeviceStatus(null);
+        notify('Cosmic Byte Firefly GK-37 disconnected.', 'warning');
+      },
+    });
+  }
+
+  // Hydrate IndexedDB state on mount
+  useEffect(() => {
+    let alive = true;
+    const wm = writeManagerRef.current!;
+    const unsub = wm.subscribe((snap) => {
+      if (alive) setFlashStats(snap);
+    });
+
+    const cooldownTicker = setInterval(() => {
+      if (alive) setFlashStats(wm.getSnapshot());
+    }, 500);
+
+    (async () => {
+      try {
+        await wm.hydrate();
+        const [loadedProfiles, loadedAnims, loadedPrefs, loadedLed] = await Promise.all([
+          fireflyDb.listProfiles(),
+          fireflyDb.listAnimations(),
+          fireflyDb.getPreferences(),
+          fireflyDb.getLedMapping(),
+        ]);
+
+        if (!alive) return;
+        setProfiles(loadedProfiles);
+
+        if (loadedAnims.length === 0) {
+          const starter = createProjectFromPreset('Cyberpunk', 8, 280);
+          await fireflyDb.saveAnimation(starter);
+          setAnimations([starter]);
+        } else {
+          setAnimations(loadedAnims);
+        }
+
+        setPreferences(loadedPrefs);
+        applyAccentCssVar(loadedPrefs.accentHex);
+
+        if (loadedLed) {
+          ledManagerRef.current!.loadFromData(loadedLed);
+          setLedMapping(ledManagerRef.current!.getAll());
+        }
+
+        const activeProf = loadedProfiles.find((p) => p.id === loadedPrefs.activeProfileId) ?? loadedProfiles[0];
+        if (activeProf) {
+          setStaged({
+            mode: activeProf.mode,
+            brightness: activeProf.brightness,
+            speed: activeProf.speed,
+            direction: activeProf.direction,
+            colorSlot: activeProf.colorSlot,
+            customHex: activeProf.customHex,
+            palette: activeProf.palette.length === 7 ? [...activeProf.palette] : [...DEFAULT_PALETTE_HEX],
+            perKey: Object.keys(activeProf.perKey).length > 0 ? { ...activeProf.perKey } : generatePerKeyDesign('Cyberpunk 2077'),
+            activeThemeName: activeProf.name,
+          });
+        }
+      } catch (err) {
+        console.warn('IndexedDB hydration warning:', err);
+      }
+    })();
+
+    return () => {
+      alive = false;
+      unsub();
+      clearInterval(cooldownTicker);
+    };
+  }, []);
+
+  const syncPacketLog = useCallback(() => {
+    if (controllerRef.current) {
+      setPacketLog([...controllerRef.current.packetLog]);
+    }
+  }, []);
+
+  const clearPacketLog = useCallback(() => {
+    controllerRef.current?.clearPacketLog();
+    setPacketLog([]);
+  }, []);
+
+  const connectWebHid = useCallback(async () => {
+    const ctrl = controllerRef.current!;
+    setConnectionState('connecting');
+    setConnectionError(null);
+    try {
+      await ctrl.disconnect();
+      ctrl.useWebHid(() => {
+        setConnectionState('disconnected');
+        setDeviceStatus(null);
+        notify('Keyboard disconnected from USB.', 'warning');
+      });
+      setIsSimulated(false);
+      const status = await ctrl.connect();
+      setDeviceStatus(status);
+      setConnectionState('connected');
+      syncPacketLog();
+      notify(`Connected to GK-37 (FW ${status.firmwareVersion ?? 'Unknown'})`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to connect via WebHID.';
+      setConnectionError(msg);
+      setConnectionState('error');
+      notify(msg, 'error');
+    }
+  }, [notify, syncPacketLog]);
+
+  const connectSimulated = useCallback(async () => {
+    const ctrl = controllerRef.current!;
+    setConnectionState('connecting');
+    setConnectionError(null);
+    try {
+      await ctrl.disconnect();
+      ctrl.useSimulator(new SimulatedFireflyDevice());
+      setIsSimulated(true);
+      const status = await ctrl.connect();
+      setDeviceStatus(status);
+      setConnectionState('connected');
+      syncPacketLog();
+      notify('Connected to Simulated CB-GK-37 (Safe Dry-Run Mode).', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Simulator error.';
+      setConnectionError(msg);
+      setConnectionState('error');
+    }
+  }, [notify, syncPacketLog]);
+
+  const reconnectDevice = useCallback(async () => {
+    const ctrl = controllerRef.current!;
+    setConnectionState('connecting');
+    setConnectionError(null);
+    try {
+      const status = await ctrl.reconnect();
+      if (!status) {
+        setConnectionState('disconnected');
+        notify('No previously authorized GK-37 found. Click Connect Keyboard.', 'warning');
+        return;
+      }
+      setDeviceStatus(status);
+      setConnectionState('connected');
+      syncPacketLog();
+      notify('Reconnected to Cosmic Byte Firefly GK-37.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Reconnection failed.';
+      setConnectionError(msg);
+      setConnectionState('error');
+      notify(msg, 'error');
+    }
+  }, [notify, syncPacketLog]);
+
+  const disconnectDevice = useCallback(async () => {
+    const ctrl = controllerRef.current!;
+    await ctrl.disconnect();
+    setConnectionState('disconnected');
+    setDeviceStatus(null);
+    setConnectionError(null);
+    notify('Disconnected keyboard.', 'info');
+  }, [notify]);
+
+  const refreshStatus = useCallback(async () => {
+    const ctrl = controllerRef.current!;
+    if (!ctrl.isConnected()) return;
+    try {
+      const status = await ctrl.probe();
+      setDeviceStatus(status);
+      syncPacketLog();
+      notify('Device firmware & status refreshed (zero flash writes).', 'info');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to probe device.';
+      notify(msg, 'error');
+    }
+  }, [notify, syncPacketLog]);
+
+  const updateStaged = useCallback((patch: Partial<StagedLightingState>) => {
+    setStaged((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const revertStaged = useCallback(() => {
+    if (applied) {
+      setStaged({ ...applied, palette: [...applied.palette], perKey: { ...applied.perKey } });
+      notify('Reverted staged changes to last applied hardware state.', 'info');
+    }
+  }, [applied, notify]);
+
+  const hasUnappliedChanges = useMemo(() => {
+    if (!applied) return true;
+    return canonicalJson(staged) !== canonicalJson(applied);
+  }, [staged, applied]);
+
+  const applyToKeyboard = useCallback(
+    async (force = false): Promise<boolean> => {
+      const ctrl = controllerRef.current!;
+      if (!ctrl.isConnected()) {
+        notify('Connect your GK-37 (or Simulator) before applying changes.', 'warning');
+        setDeviceModalOpen(true);
+        return false;
+      }
+
+      setIsApplying(true);
+      try {
+        if (staged.mode === 'per_key') {
+          const { ledHexMap, uncalibratedKeys } = ledManagerRef.current!.mapKeyColorsToLeds(
+            staged.perKey
+          );
+          const calibratedRgb: Record<number, RGBTuple> = {};
+          for (const [ledIdx, hex] of Object.entries(ledHexMap)) {
+            calibratedRgb[Number(ledIdx)] = hexToRgb8(hex);
+          }
+
+          if (Object.keys(calibratedRgb).length === 0) {
+            notify(
+              'Per-key upload blocked: 0 keys have calibrated LED indices. Map LED indices in Keyboard Studio → Calibration Mode first.',
+              'warning'
+            );
+            return false;
+          }
+
+          const res = await ctrl.uploadPerKey(calibratedRgb, staged.brightness, force);
+          syncPacketLog();
+          if (!res.written) {
+            notify('No changes to write — keyboard already matches this per-key state.', 'info');
+            return false;
+          }
+          setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+          setLastSyncAt(Date.now());
+          const extra =
+            uncalibratedKeys.length > 0
+              ? ` (${uncalibratedKeys.length} uncalibrated keys skipped safely)`
+              : '';
+          notify(
+            `Applied Per-Key layout (${Object.keys(calibratedRgb).length} LEDs)${extra}.`,
+            'success'
+          );
+          return true;
+        }
+
+        const paletteRgb8 = staged.palette.map((hx) => hexToRgb8(hx));
+        const customRgb8 = hexToRgb8(staged.customHex);
+        const slotIndex =
+          staged.colorSlot === 'rainbow'
+            ? 7
+            : staged.colorSlot === 'custom'
+            ? 6
+            : ['red', 'green', 'yellow', 'blue', 'cyan', 'magenta'].indexOf(staged.colorSlot);
+
+        const res = await ctrl.setEffect({
+          mode: MODES[staged.mode],
+          brightness: staged.brightness,
+          speed: staged.speed,
+          direction: staged.direction,
+          colorSlot: slotIndex >= 0 ? slotIndex : 6,
+          customRgb8,
+          paletteRgb8,
+          force,
+        });
+
+        syncPacketLog();
+        if (!res.written) {
+          notify('State deduplicated — keyboard already has this exact configuration.', 'info');
+          setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+          return false;
+        }
+
+        setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+        setLastSyncAt(Date.now());
+        notify(
+          `Applied ${staged.mode.replace('_', ' ')} to ${ctrl.isSimulated() ? 'Simulated GK-37' : 'GK-37 Hardware'}.`,
+          'success'
+        );
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'HID write failed.';
+        notify(msg, 'error');
+        return false;
+      } finally {
+        setIsApplying(false);
+        setFlashStats(writeManagerRef.current!.getSnapshot());
+      }
+    },
+    [staged, notify, syncPacketLog]
+  );
+
+  const resetFlashDedupe = useCallback(() => {
+    writeManagerRef.current?.resetDedupe();
+    notify('Flash deduplication hash reset.', 'info');
+  }, [notify]);
+
+  // LED Mapping operations
+  const setKeyLedIndex = useCallback((keyId: string, ledIndex: number) => {
+    ledManagerRef.current!.setLedIndex(keyId, ledIndex);
+    setLedMapping(ledManagerRef.current!.getAll());
+  }, []);
+
+  const clearKeyLedIndex = useCallback((keyId: string) => {
+    ledManagerRef.current!.clearKey(keyId);
+    setLedMapping(ledManagerRef.current!.getAll());
+  }, []);
+
+  const resetAllLedMappings = useCallback(() => {
+    ledManagerRef.current!.resetAll();
+    setLedMapping({});
+    notify('All LED index calibrations cleared.', 'info');
+  }, [notify]);
+
+  const importLedMapping = useCallback(
+    (map: Record<string, number>) => {
+      ledManagerRef.current!.loadFromData(map);
+      void fireflyDb.saveLedMapping(ledManagerRef.current!.toData());
+      setLedMapping(ledManagerRef.current!.getAll());
+      notify(`Imported ${Object.keys(map).length} LED mappings.`, 'success');
+    },
+    [notify]
+  );
+
+  // Preferences
+  const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
+    setPreferences((prev) => {
+      const next = { ...prev, ...patch };
+      if (patch.accentHex) applyAccentCssVar(patch.accentHex);
+      void fireflyDb.savePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const pushRecentColor = useCallback((hex: string) => {
+    const upper = hex.toUpperCase();
+    setPreferences((prev) => {
+      const nextRecent = [upper, ...prev.recentColors.filter((c) => c.toUpperCase() !== upper)].slice(
+        0,
+        12
+      );
+      const next = { ...prev, recentColors: nextRecent };
+      void fireflyDb.savePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const toggleFavoriteColor = useCallback((hex: string) => {
+    const upper = hex.toUpperCase();
+    setPreferences((prev) => {
+      const exists = prev.favoriteColors.some((c) => c.toUpperCase() === upper);
+      const nextFav = exists
+        ? prev.favoriteColors.filter((c) => c.toUpperCase() !== upper)
+        : [upper, ...prev.favoriteColors].slice(0, 16);
+      const next = { ...prev, favoriteColors: nextFav };
+      void fireflyDb.savePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const toggleFavoriteEffect = useCallback((effectId: string) => {
+    setPreferences((prev) => {
+      const exists = prev.favoriteEffects.includes(effectId);
+      const nextFav = exists
+        ? prev.favoriteEffects.filter((e) => e !== effectId)
+        : [...prev.favoriteEffects, effectId];
+      const next = { ...prev, favoriteEffects: nextFav };
+      void fireflyDb.savePreferences(next);
+      return next;
+    });
+  }, []);
+
+  // Profiles
+  const loadProfileToStage = useCallback(
+    (profile: FireflyProfile) => {
+      setStaged({
+        mode: profile.type === 'per_key' ? 'per_key' : profile.mode,
+        brightness: profile.brightness,
+        speed: profile.speed,
+        direction: profile.direction,
+        colorSlot: profile.colorSlot,
+        customHex: profile.customHex,
+        palette: profile.palette.length === 7 ? [...profile.palette] : [...DEFAULT_PALETTE_HEX],
+        perKey: Object.keys(profile.perKey).length > 0 ? { ...profile.perKey } : staged.perKey,
+        activeThemeName: profile.name,
+      });
+      updatePreferences({ activeProfileId: profile.id });
+      notify(`Staged profile "${profile.name}". Click Apply to send to keyboard.`, 'info');
+    },
+    [notify, staged.perKey, updatePreferences]
+  );
+
+  const saveCurrentAsProfile = useCallback(
+    async (name: string): Promise<FireflyProfile> => {
+      const cleanName = name.trim() || 'Custom Profile';
+      const prof: FireflyProfile = {
+        id: `prof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        version: 2,
+        name: cleanName,
+        type: staged.mode === 'per_key' ? 'per_key' : 'effect',
+        mode: staged.mode,
+        brightness: staged.brightness,
+        speed: staged.speed,
+        direction: staged.direction,
+        colorSlot: staged.colorSlot,
+        customHex: staged.customHex,
+        palette: [...staged.palette],
+        perKey: { ...staged.perKey },
+        favorite: false,
+        updatedAt: Date.now(),
+      };
+      const saved = await fireflyDb.saveProfile(prof);
+      const all = await fireflyDb.listProfiles();
+      setProfiles(all);
+      updatePreferences({ activeProfileId: saved.id });
+      setStaged((prev) => ({ ...prev, activeThemeName: saved.name }));
+      notify(`Saved profile "${saved.name}" to IndexedDB.`, 'success');
+      return saved;
+    },
+    [staged, notify, updatePreferences]
+  );
+
+  const renameProfile = useCallback(
+    async (id: string, newName: string) => {
+      const target = profiles.find((p) => p.id === id);
+      if (!target || !newName.trim()) return;
+      await fireflyDb.saveProfile({ ...target, name: newName.trim() });
+      setProfiles(await fireflyDb.listProfiles());
+      notify(`Renamed profile to "${newName.trim()}".`, 'success');
+    },
+    [profiles, notify]
+  );
+
+  const duplicateProfile = useCallback(
+    async (id: string) => {
+      const target = profiles.find((p) => p.id === id);
+      if (!target) return;
+      await fireflyDb.saveProfile({
+        ...target,
+        id: `prof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        name: `${target.name} (Copy)`,
+        favorite: false,
+      });
+      setProfiles(await fireflyDb.listProfiles());
+      notify(`Duplicated "${target.name}".`, 'success');
+    },
+    [profiles, notify]
+  );
+
+  const deleteProfile = useCallback(
+    async (id: string) => {
+      await fireflyDb.deleteProfile(id);
+      setProfiles(await fireflyDb.listProfiles());
+      notify('Deleted profile.', 'info');
+    },
+    [notify]
+  );
+
+  const toggleFavoriteProfile = useCallback(
+    async (id: string) => {
+      const target = profiles.find((p) => p.id === id);
+      if (!target) return;
+      await fireflyDb.saveProfile({ ...target, favorite: !target.favorite });
+      setProfiles(await fireflyDb.listProfiles());
+    },
+    [profiles]
+  );
+
+  const importProfileObj = useCallback(
+    async (profile: FireflyProfile) => {
+      await fireflyDb.saveProfile(profile);
+      setProfiles(await fireflyDb.listProfiles());
+      notify(`Imported profile "${profile.name}".`, 'success');
+    },
+    [notify]
+  );
+
+  // Animations
+  const saveAnimationProject = useCallback(
+    async (proj: AnimationProjectData) => {
+      await fireflyDb.saveAnimation(proj);
+      setAnimations(await fireflyDb.listAnimations());
+      notify(`Saved animation "${proj.name}" to IndexedDB.`, 'success');
+    },
+    [notify]
+  );
+
+  const deleteAnimationProject = useCallback(
+    async (id: string) => {
+      await fireflyDb.deleteAnimation(id);
+      setAnimations(await fireflyDb.listAnimations());
+      notify('Deleted animation project.', 'info');
+    },
+    [notify]
+  );
+
+  const value: StudioContextValue = {
+    nav,
+    setNav,
+    deviceModalOpen,
+    setDeviceModalOpen,
+    connectionState,
+    deviceStatus,
+    connectionError,
+    isSimulated,
+    packetLog,
+    clearPacketLog,
+    connectWebHid,
+    connectSimulated,
+    reconnectDevice,
+    disconnectDevice,
+    refreshStatus,
+    staged,
+    applied,
+    hasUnappliedChanges,
+    isApplying,
+    lastSyncAt,
+    updateStaged,
+    revertStaged,
+    applyToKeyboard,
+    flashStats,
+    resetFlashDedupe,
+    ledMapping,
+    setKeyLedIndex,
+    clearKeyLedIndex,
+    resetAllLedMappings,
+    importLedMapping,
+    profiles,
+    activeProfileId: preferences.activeProfileId,
+    loadProfileToStage,
+    saveCurrentAsProfile,
+    renameProfile,
+    duplicateProfile,
+    deleteProfile,
+    toggleFavoriteProfile,
+    importProfileObj,
+    animations,
+    saveAnimationProject,
+    deleteAnimationProject,
+    preferences,
+    updatePreferences,
+    pushRecentColor,
+    toggleFavoriteColor,
+    toggleFavoriteEffect,
+    toasts,
+    notify,
+    dismissToast,
+  };
+
+  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
+};
+
+export function useStudio(): StudioContextValue {
+  const ctx = useContext(StudioContext);
+  if (!ctx) throw new Error('useStudio must be used inside StudioProvider');
+  return ctx;
+}

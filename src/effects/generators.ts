@@ -1,0 +1,388 @@
+/**
+ * Mathematical 87-key TKL per-key art & animation frame generators.
+ * Uses exact GK-37 physical coordinates from keyboard/layout.ts.
+ */
+
+import { hexToRgb8, rgb8ToHex } from '../hardware/protocol';
+import { BOARD_HEIGHT_U, BOARD_WIDTH_U, GK37_KEYS, KeyDef } from '../keyboard/layout';
+
+export type EasingCurve = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';
+export type AnimationDirection = 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' | 'radial';
+
+export function lerpHex(c1: string, c2: string, t: number): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const [r1, g1, b1] = hexToRgb8(c1);
+  const [r2, g2, b2] = hexToRgb8(c2);
+  return rgb8ToHex(
+    r1 + (r2 - r1) * clamped,
+    g1 + (g2 - g1) * clamped,
+    b1 + (b2 - b1) * clamped
+  );
+}
+
+export function multiStop(stops: string[], t: number): string {
+  if (stops.length === 0) return '#00E5FF';
+  if (stops.length === 1) return stops[0];
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (stops.length - 1);
+  const idx = Math.min(stops.length - 2, Math.floor(scaled));
+  return lerpHex(stops[idx], stops[idx + 1], scaled - idx);
+}
+
+export function applyEasing(t: number, curve: EasingCurve = 'linear'): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  switch (curve) {
+    case 'ease_in':
+      return clamped * clamped;
+    case 'ease_out':
+      return 1 - (1 - clamped) * (1 - clamped);
+    case 'ease_in_out':
+      return 0.5 * (1 - Math.cos(Math.PI * clamped));
+    default:
+      return clamped;
+  }
+}
+
+function norm(k: KeyDef): [number, number] {
+  return [(k.x + k.w * 0.5) / BOARD_WIDTH_U, (k.y + k.h * 0.5) / BOARD_HEIGHT_U];
+}
+
+function inHeart(x: number, y: number, cx = 0.44, cy = 0.56, sx = 3.2, sy = 2.6): boolean {
+  const nx = (x - cx) * sx;
+  const ny = -(y - cy) * sy;
+  return (nx * nx + ny * ny - 1) ** 3 - nx * nx * ny ** 3 <= 0;
+}
+
+export function applyGradientToKeys(
+  stops: string[],
+  angleDeg = 0,
+  keyIds?: string[]
+): Record<string, string> {
+  const rad = (angleDeg * Math.PI) / 180;
+  const dx = Math.cos(rad);
+  const dy = Math.sin(rad);
+  const filter = keyIds ? new Set(keyIds) : null;
+  const out: Record<string, string> = {};
+
+  for (const k of GK37_KEYS) {
+    if (filter && !filter.has(k.keyId)) continue;
+    const [x, y] = norm(k);
+    const proj = (x - 0.5) * dx + (y - 0.5) * dy + 0.5;
+    out[k.keyId] = multiStop(stops, proj);
+  }
+  return out;
+}
+
+export const PER_KEY_DESIGNS: string[] = [
+  'Neon Heart',
+  'Double Heart Pulse',
+  'Synthwave Horizon',
+  'Aurora Borealis',
+  'Galaxy Nebula',
+  'Fire & Ice Split',
+  'Vaporwave Miami',
+  'Sunset Overdrive',
+  'Sakura Blossom',
+  'Cyberpunk 2077',
+  'Kali Hacker Matrix',
+  'Rainbow Diagonal',
+  'Rainbow Horizontal',
+  'Rainbow Vertical',
+  'Plasma Core',
+  'Electric Storm',
+  'Lava Cracks',
+  'Arctic Frost',
+  'Ocean Abyss',
+  'Forest Canopy',
+  'Toxic Biohazard',
+  'Blood Moon',
+  'Cotton Candy',
+  'Gold & Obsidian',
+  'Neon Checkerboard',
+  'Retro 80s Grid',
+  'FPS Tactical (WASD)',
+  'CS2 / Valorant Pro',
+  'MOBA (QWER + DF)',
+  'Vim & Terminal Dev',
+  'SOC / Blue Team',
+  'Dracula Theme',
+  'Nord Frost',
+  'Tokyo Night',
+  'Catppuccin Mocha',
+  'All White Studio',
+];
+
+export function generatePerKeyDesign(name: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of GK37_KEYS) {
+    const kid = k.keyId;
+    const [x, y] = norm(k);
+    switch (name) {
+      case 'Neon Heart':
+        out[kid] = inHeart(x, y) ? '#FF1744' : '#12081F';
+        break;
+      case 'Double Heart Pulse':
+        out[kid] =
+          inHeart(x, y, 0.3, 0.56, 4.8, 3.2) || inHeart(x, y, 0.68, 0.56, 4.8, 3.2)
+            ? '#FF2A85'
+            : '#0B162C';
+        break;
+      case 'Synthwave Horizon':
+        out[kid] = multiStop(['#00E5FF', '#7C4DFF', '#FF007F', '#FF9100'], y);
+        break;
+      case 'Aurora Borealis':
+        out[kid] = multiStop(
+          ['#001F54', '#00E5FF', '#00E676', '#7C4DFF'],
+          0.5 + 0.5 * Math.sin(x * Math.PI * 2.2 + y * 2.0)
+        );
+        break;
+      case 'Galaxy Nebula':
+        out[kid] = multiStop(
+          ['#FFFFFF', '#E040FB', '#651FFF', '#00B0FF', '#0A0E2A'],
+          Math.hypot(x - 0.5, y - 0.5) * 1.6
+        );
+        break;
+      case 'Fire & Ice Split':
+        out[kid] = multiStop(['#00E5FF', '#2979FF', '#FFFFFF', '#FF6D00', '#FF0000'], x);
+        break;
+      case 'Vaporwave Miami':
+        out[kid] = multiStop(['#00F5D4', '#9B5DE5', '#F15BB5', '#FEE440'], (x + y) / 2);
+        break;
+      case 'Sunset Overdrive':
+        out[kid] = multiStop(['#2B1055', '#9D174D', '#F97316', '#FACC15'], y);
+        break;
+      case 'Sakura Blossom':
+        out[kid] = multiStop(
+          ['#FCE7F3', '#F9A8D4', '#F472B6', '#DB2777'],
+          0.5 + 0.5 * Math.cos(x * 7.0 + y * 4.0)
+        );
+        break;
+      case 'Cyberpunk 2077':
+        if (['W', 'A', 'S', 'D'].includes(kid) || k.group === 'arrow') out[kid] = '#FCE803';
+        else if (k.group === 'modifier') out[kid] = '#FF007F';
+        else out[kid] = lerpHex('#00E5FF', '#7C4DFF', x);
+        break;
+      case 'Kali Hacker Matrix':
+        if (['ESC', 'ENTER', 'SPACE'].includes(kid) || k.group === 'arrow') out[kid] = '#00E5FF';
+        else
+          out[kid] = multiStop(
+            ['#003B00', '#008F11', '#00FF41', '#B9F6CA'],
+            (Math.sin(x * 14.0) * 0.5 + 0.5) * (1.0 - y * 0.35)
+          );
+        break;
+      case 'Rainbow Diagonal':
+        out[kid] = multiStop(
+          ['#FF0000', '#FFAA00', '#00FF44', '#00E5FF', '#5500FF', '#FF00AA'],
+          (x * 0.7 + y * 0.3) % 1
+        );
+        break;
+      case 'Rainbow Horizontal':
+        out[kid] = multiStop(
+          ['#FF0000', '#FF9900', '#FFFF00', '#00FF44', '#00E5FF', '#651FFF', '#FF00AA'],
+          x
+        );
+        break;
+      case 'Rainbow Vertical':
+        out[kid] = multiStop(['#FF0055', '#FF9900', '#FFFF00', '#00E676', '#00E5FF', '#7C4DFF'], y);
+        break;
+      case 'Plasma Core':
+        out[kid] = multiStop(
+          ['#FFFFFF', '#00E5FF', '#7C4DFF', '#FF007F', '#1A0529'],
+          Math.hypot((x - 0.5) * 1.4, (y - 0.5) * 1.2)
+        );
+        break;
+      case 'Electric Storm':
+        out[kid] =
+          Math.abs(y - (0.5 + 0.25 * Math.sin(x * 12.0))) < 0.14
+            ? '#E0F7FA'
+            : multiStop(['#0A192F', '#1E3A8A', '#0284C7'], y);
+        break;
+      case 'Lava Cracks':
+        out[kid] =
+          Math.abs(Math.sin(x * 11.0 + y * 6.0)) > 0.78
+            ? '#FFAB00'
+            : multiStop(['#450A0A', '#991B1B', '#DC2626'], y);
+        break;
+      case 'Arctic Frost':
+        out[kid] = multiStop(['#E0F2FE', '#7DD3FC', '#0284C7', '#1E3A8A'], x * 0.4 + y * 0.6);
+        break;
+      case 'Ocean Abyss':
+        out[kid] = multiStop(['#00E5FF', '#0096C7', '#023E8A', '#03045E'], y);
+        break;
+      case 'Forest Canopy':
+        out[kid] = multiStop(['#A3E635', '#22C55E', '#15803D', '#14532D'], x * 0.3 + y * 0.7);
+        break;
+      case 'Toxic Biohazard':
+        out[kid] =
+          k.group === 'modifier' || k.group === 'arrow'
+            ? '#76FF03'
+            : multiStop(['#1A0033', '#6A00F4', '#39FF14'], x);
+        break;
+      case 'Blood Moon':
+        out[kid] = multiStop(
+          ['#FF1744', '#B71C1C', '#4A0404', '#140507'],
+          Math.hypot(x - 0.5, y - 0.45) * 1.5
+        );
+        break;
+      case 'Cotton Candy':
+        out[kid] = multiStop(['#38BDF8', '#A78BFA', '#F472B6', '#FBCFE8'], x);
+        break;
+      case 'Gold & Obsidian':
+        out[kid] =
+          k.group === 'modifier' || k.group === 'function' || k.group === 'arrow'
+            ? '#FACC15'
+            : '#1F2937';
+        break;
+      case 'Neon Checkerboard':
+        out[kid] = (Math.floor(x * 16) + Math.floor(y * 6)) % 2 === 0 ? '#00E5FF' : '#FF007F';
+        break;
+      case 'Retro 80s Grid':
+        out[kid] =
+          k.group === 'modifier' || k.group === 'function'
+            ? '#00E5FF'
+            : k.group === 'number'
+            ? '#FF007F'
+            : '#3B0764';
+        break;
+      case 'FPS Tactical (WASD)':
+        if (['W', 'A', 'S', 'D'].includes(kid)) out[kid] = '#FF1744';
+        else if (['1', '2', '3', '4', 'Q', 'E', 'R', 'F', 'G'].includes(kid)) out[kid] = '#FFAB00';
+        else if (['SPACE', 'LSHIFT', 'LCTRL', 'ESC'].includes(kid)) out[kid] = '#00E5FF';
+        else out[kid] = '#1E293B';
+        break;
+      case 'CS2 / Valorant Pro':
+        if (['W', 'A', 'S', 'D'].includes(kid)) out[kid] = '#00E5FF';
+        else if (['Q', 'E', 'C', 'X', 'Z', 'R', 'F', 'B', '4'].includes(kid)) out[kid] = '#FF2A85';
+        else if (['1', '2', '3', '5'].includes(kid)) out[kid] = '#FACC15';
+        else if (['LSHIFT', 'LCTRL', 'SPACE', 'TAB'].includes(kid)) out[kid] = '#22C55E';
+        else out[kid] = '#0F172A';
+        break;
+      case 'MOBA (QWER + DF)':
+        if (['Q', 'W', 'E', 'R'].includes(kid)) out[kid] = '#00E5FF';
+        else if (['D', 'F'].includes(kid)) out[kid] = '#FFAB00';
+        else if (['1', '2', '3', '4', '5', '6', 'B', 'A', 'S'].includes(kid)) out[kid] = '#A855F7';
+        else out[kid] = '#111827';
+        break;
+      case 'Vim & Terminal Dev':
+        if (['H', 'J', 'K', 'L', 'ESC'].includes(kid)) out[kid] = '#00FF41';
+        else if (['I', 'A', 'O', 'V', 'Y', 'P', 'U', 'D', 'W', 'B'].includes(kid))
+          out[kid] = '#00E5FF';
+        else if (k.group === 'modifier') out[kid] = '#A855F7';
+        else out[kid] = '#1E293B';
+        break;
+      case 'SOC / Blue Team':
+        if (k.group === 'function') out[kid] = '#00E5FF';
+        else if (k.group === 'modifier' || k.group === 'arrow') out[kid] = '#3B82F6';
+        else if (k.group === 'number') out[kid] = '#38BDF8';
+        else out[kid] = '#0C4A6E';
+        break;
+      case 'Dracula Theme':
+        out[kid] =
+          k.group === 'modifier'
+            ? '#FF79C6'
+            : k.group === 'function'
+            ? '#50FA7B'
+            : k.group === 'arrow'
+            ? '#FFB86C'
+            : '#BD93F9';
+        break;
+      case 'Nord Frost':
+        out[kid] =
+          k.group === 'modifier' ? '#88C0D0' : k.group === 'function' ? '#81A1C1' : '#5E81AC';
+        break;
+      case 'Tokyo Night':
+        out[kid] =
+          k.group === 'modifier' ? '#F7768E' : k.group === 'function' ? '#7AA2F7' : '#BB9AF7';
+        break;
+      case 'Catppuccin Mocha':
+        out[kid] = multiStop(['#F5C2E7', '#CBA6F7', '#89B4FA', '#94E2D5'], x);
+        break;
+      case 'All White Studio':
+        out[kid] = '#FFFFFF';
+        break;
+      default:
+        out[kid] = '#00E5FF';
+    }
+  }
+  return out;
+}
+
+export const ANIMATION_PRESET_PALETTES: Record<string, string[]> = {
+  'Rainbow Flow': ['#FF0000', '#FF8800', '#FFFF00', '#00FF44', '#00E5FF', '#651FFF', '#FF00AA'],
+  Matrix: ['#001A00', '#008F11', '#00FF41', '#B9F6CA', '#008F11', '#001A00'],
+  Cyberpunk: ['#FF007F', '#7C4DFF', '#00F0FF', '#FCE803', '#FF007F'],
+  Aurora: ['#001F54', '#00E5FF', '#00E676', '#7C4DFF', '#001F54'],
+  'Neon Pulse': ['#0A0E1A', '#00E5FF', '#A855F7', '#EC4899', '#00E5FF', '#0A0E1A'],
+  Fire: ['#330000', '#B71C1C', '#FF3D00', '#FFAB00', '#FFF176'],
+  Ocean: ['#03045E', '#023E8A', '#0077B6', '#00B4D8', '#90E0EF'],
+  Galaxy: ['#0A0E2A', '#651FFF', '#E040FB', '#00E5FF', '#FFFFFF'],
+  'Colour Chase': ['#FF0000', '#00FF00', '#0000FF', '#FF00FF', '#00FFFF'],
+  Plasma: ['#FF007F', '#00E5FF', '#A855F7', '#00E676'],
+  'Breathing Gradient': ['#00E5FF', '#7C4DFF', '#FF007F'],
+  Heartbeat: ['#1A050A', '#B71C1C', '#FF1744', '#FF8A80'],
+  Sunset: ['#2B1055', '#9D174D', '#F97316', '#FACC15', '#2B1055'],
+};
+
+export const ANIMATION_PRESET_NAMES = Object.keys(ANIMATION_PRESET_PALETTES);
+
+function positiveMod(n: number, m: number): number {
+  return ((n % m) + m) % m;
+}
+
+export function generateAnimationFrames(
+  presetName: string,
+  numFrames = 8,
+  direction: AnimationDirection = 'left_to_right'
+): Record<string, string>[] {
+  const stops = ANIMATION_PRESET_PALETTES[presetName] ?? ANIMATION_PRESET_PALETTES['Rainbow Flow'];
+  const frames: Record<string, string>[] = [];
+
+  for (let f = 0; f < numFrames; f++) {
+    const phase = f / Math.max(1, numFrames);
+    const frame: Record<string, string> = {};
+
+    for (const k of GK37_KEYS) {
+      const [x, y] = norm(k);
+      let coord: number;
+      switch (direction) {
+        case 'right_to_left':
+          coord = 1 - x + y * 0.15;
+          break;
+        case 'top_to_bottom':
+          coord = y + x * 0.12;
+          break;
+        case 'bottom_to_top':
+          coord = 1 - y + x * 0.12;
+          break;
+        case 'radial':
+          coord = Math.hypot(x - 0.5, y - 0.5) * 1.5;
+          break;
+        default:
+          coord = x + y * 0.2;
+      }
+
+      if (presetName === 'Heartbeat') {
+        const d = Math.abs(Math.hypot(x - 0.5, y - 0.5) * 1.4 - phase);
+        frame[k.keyId] = multiStop(stops, Math.max(0, 1 - d * 2.2));
+      } else if (presetName === 'Matrix') {
+        const t = positiveMod(y - phase + Math.sin(x * 17) * 0.25, 1);
+        frame[k.keyId] = multiStop(stops, t);
+      } else if (presetName === 'Neon Pulse' || presetName === 'Breathing Gradient') {
+        const pulse = 0.5 + 0.5 * Math.sin(phase * 2 * Math.PI + coord * 1.4);
+        frame[k.keyId] = multiStop(stops, pulse);
+      } else if (presetName === 'Plasma') {
+        const v =
+          0.5 +
+          0.25 * Math.sin(x * 6 + phase * Math.PI * 2) +
+          0.25 * Math.cos(y * 5 - phase * Math.PI * 2);
+        frame[k.keyId] = multiStop(stops, v);
+      } else {
+        const t = positiveMod(coord - phase, 1);
+        frame[k.keyId] = multiStop(stops, t);
+      }
+    }
+    frames.push(frame);
+  }
+
+  return frames;
+}
