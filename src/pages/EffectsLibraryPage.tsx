@@ -11,7 +11,6 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { StagedLightingState, useStudio } from '../store/useStudioStore';
-import { ensureVibrantPalette } from '../utils/colorTools';
 import {
   DEFAULT_PALETTE_HEX,
   EFFECTS_CATALOG,
@@ -65,6 +64,7 @@ export const EffectsLibraryPage: React.FC = () => {
   const {
     staged,
     updateStaged,
+    selectHardwareMode,
     applyToKeyboard,
     preferences,
     toggleFavoriteEffect,
@@ -76,12 +76,8 @@ export const EffectsLibraryPage: React.FC = () => {
   const [execFilter, setExecFilter] = useState<ExecutionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(EFFECTS_CATALOG[0].id);
-  const [paramBrightness, setParamBrightness] = useState(
-    staged.brightness > 0 ? staged.brightness : 56
-  );
+  const [paramBrightness, setParamBrightness] = useState(staged.brightness > 0 ? staged.brightness : 56);
   const [paramSpeed, setParamSpeed] = useState(staged.speed);
-  const [hasCustomBrightness, setHasCustomBrightness] = useState(false);
-  const [hasCustomSpeed, setHasCustomSpeed] = useState(false);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -103,40 +99,7 @@ export const EffectsLibraryPage: React.FC = () => {
     });
   }, [category, execFilter, searchQuery, preferences.favoriteEffects]);
 
-  const buildTargetState = (item: EffectCatalogItem): StagedLightingState | null => {
-    if (item.execution === 'local_simulated') return null;
-    const nextBrightness = hasCustomBrightness
-      ? paramBrightness
-      : item.brightness ?? (paramBrightness > 0 ? paramBrightness : 56);
-    const nextSpeed = hasCustomSpeed ? paramSpeed : item.speed ?? paramSpeed;
-
-    if (item.execution === 'per_key_static' && item.design) {
-      return {
-        ...staged,
-        mode: 'per_key',
-        brightness: nextBrightness,
-        perKey: generatePerKeyDesign(item.design),
-        activeThemeName: item.name,
-      };
-    }
-
-    const mode = item.mode ?? 'wave';
-    const colorSlot = item.colorSlot ?? (mode === 'static' ? 'custom' : 'rainbow');
-    return {
-      ...staged,
-      mode,
-      colorSlot,
-      brightness: nextBrightness,
-      speed: nextSpeed,
-      direction: item.direction ?? 0,
-      palette: item.palette
-        ? [...item.palette]
-        : ensureVibrantPalette(staged.palette, DEFAULT_PALETTE_HEX),
-      activeThemeName: item.name,
-    };
-  };
-
-  const stageEffect = (item: EffectCatalogItem) => {
+  const stageEffect = (item: EffectCatalogItem): Partial<StagedLightingState> | null => {
     setSelectedId(item.id);
     if (item.execution === 'local_simulated') {
       notify(
@@ -144,18 +107,40 @@ export const EffectsLibraryPage: React.FC = () => {
         'info'
       );
       setNav('animation');
-      return;
+      return null;
     }
-    const nextState = buildTargetState(item);
-    if (nextState) updateStaged(nextState);
-  };
 
-  const applyEffect = async (item: EffectCatalogItem) => {
-    setSelectedId(item.id);
-    const nextState = buildTargetState(item);
-    if (!nextState) return;
-    updateStaged(nextState);
-    await applyToKeyboard(false, nextState);
+    if (item.execution === 'per_key_static' && item.design) {
+      const patch: Partial<StagedLightingState> = {
+        mode: 'per_key',
+        brightness: Math.max(16, paramBrightness || 56),
+        perKey: generatePerKeyDesign(item.design),
+        activeThemeName: item.name,
+      };
+      updateStaged(patch);
+      notify(`Staged Per-Key Static "${item.name}". Click Apply to write to keyboard.`, 'info');
+      return patch;
+    }
+
+    const patch: Partial<StagedLightingState> = {
+      mode: item.mode ?? 'wave',
+      brightness: Math.max(16, paramBrightness || 56),
+      speed: item.speed ?? paramSpeed,
+      direction: item.direction ?? 0,
+      colorSlot: item.colorSlot ?? 'rainbow',
+      palette: item.palette ? [...item.palette] : [...DEFAULT_PALETTE_HEX],
+      activeThemeName: item.name,
+    };
+
+    if (item.mode) {
+      selectHardwareMode(item.mode, patch);
+      notify(`Staged "${item.name}". Click Apply to write to keyboard.`, 'info');
+      return patch;
+    }
+
+    updateStaged(patch);
+    notify(`Staged Firmware-Native "${item.name}". Click Apply to write to keyboard.`, 'info');
+    return patch;
   };
 
   const resetFilters = () => {
@@ -243,10 +228,7 @@ export const EffectsLibraryPage: React.FC = () => {
                 min={8}
                 max={63}
                 value={paramBrightness}
-                onChange={(e) => {
-                  setHasCustomBrightness(true);
-                  setParamBrightness(Number(e.target.value));
-                }}
+                onChange={(e) => setParamBrightness(Number(e.target.value))}
                 className="w-24"
               />
               <span className="w-8 font-mono text-slate-200">
@@ -260,10 +242,7 @@ export const EffectsLibraryPage: React.FC = () => {
                 min={1}
                 max={7}
                 value={paramSpeed}
-                onChange={(e) => {
-                  setHasCustomSpeed(true);
-                  setParamSpeed(Number(e.target.value));
-                }}
+                onChange={(e) => setParamSpeed(Number(e.target.value))}
                 className="w-20"
               />
               <span className="font-mono text-slate-200">{paramSpeed}/7</span>
@@ -353,17 +332,17 @@ export const EffectsLibraryPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => stageEffect(item)}
-                        className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                           isSelected
                             ? 'bg-accent text-obsidian-950'
-                            : 'border border-slate-700 bg-obsidian-800 text-slate-100 hover:border-accent/60'
+                            : 'border border-white/10 bg-[#161c2a] text-slate-100 hover:border-accent/60'
                         }`}
                       >
                         {item.execution === 'local_simulated' ? (
-                          'Open in Studio'
+                          'Studio'
                         ) : isSelected ? (
                           <span className="inline-flex items-center gap-1">
-                            <Check className="h-3.5 w-3.5" /> Staged
+                            <Check className="h-3 w-3" /> Staged
                           </span>
                         ) : (
                           'Stage'
@@ -372,9 +351,12 @@ export const EffectsLibraryPage: React.FC = () => {
                       {item.execution !== 'local_simulated' && (
                         <button
                           type="button"
-                          onClick={() => void applyEffect(item)}
-                          title="Stage effect and apply immediately to connected keyboard"
-                          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                          onClick={() => {
+                            const patch = stageEffect(item);
+                            if (patch) void applyToKeyboard(false, patch);
+                          }}
+                          className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                          title="Stage and apply immediately to GK-37"
                         >
                           Apply
                         </button>

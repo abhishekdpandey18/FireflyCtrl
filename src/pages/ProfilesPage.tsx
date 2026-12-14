@@ -1,3 +1,4 @@
+import type { FireflyProfile } from '../storage/db';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Plus,
@@ -22,15 +23,17 @@ import {
 } from '../storage/db';
 import { MODE_LABELS } from '../hardware/protocol';
 import { MiniKeyboardPreview } from '../components/MiniKeyboardPreview';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
 type SortMode = 'favorites' | 'name' | 'recent';
 
 export const ProfilesPage: React.FC = () => {
   const {
+    staged,
     profiles,
     activeProfileId,
     loadProfileToStage,
-    applyProfile,
+    applyToKeyboard,
     saveCurrentAsProfile,
     renameProfile,
     duplicateProfile,
@@ -50,6 +53,7 @@ export const ProfilesPage: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<FireflyProfile | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const visibleProfiles = useMemo(() => {
@@ -364,8 +368,21 @@ export const ProfilesPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void applyProfile(prof)}
-                      title="Load theme and apply final configuration to connected GK-37"
+                      onClick={() => {
+                        loadProfileToStage(prof);
+                        void applyToKeyboard(false, {
+                          mode: prof.type === 'per_key' ? 'per_key' : prof.mode,
+                          brightness: prof.brightness,
+                          speed: prof.speed,
+                          direction: prof.direction,
+                          colorSlot: prof.colorSlot,
+                          customHex: prof.customHex,
+                          palette: [...prof.palette],
+                          perKey: Object.keys(prof.perKey || {}).length > 0 ? { ...prof.perKey } : staged.perKey,
+                          activeThemeName: prof.name,
+                        });
+                      }}
+                      title="Load theme and immediately push to connected GK-37"
                       className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                     >
                       Apply
@@ -402,7 +419,7 @@ export const ProfilesPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void deleteProfile(prof.id)}
+                      onClick={() => setDeleteTarget(prof)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
                       title="Delete"
                     >
@@ -415,6 +432,18 @@ export const ProfilesPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete profile "${deleteTarget?.name ?? ''}"?`}
+        description="This permanently removes the saved profile from local IndexedDB storage. Export it to JSON first if you want a backup."
+        confirmLabel="Delete Profile"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) void deleteProfile(deleteTarget.id);
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

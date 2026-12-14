@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Palette, Layers, Sparkles, Wand2, Heart } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
+import { hexToHsv, hsvToHex } from '../utils/colorTools';
 import { ColorWheel } from '../components/ColorWheel';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
 import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
@@ -37,12 +38,11 @@ export const LightingStudioPage: React.FC = () => {
   const {
     staged,
     updateStaged,
-    selectHardwareMode,
-    stageSolidColor,
     preferences,
     ledMapping,
     pushRecentColor,
     toggleFavoriteColor,
+    notify,
   } = useStudio();
 
   const [activeSlot, setActiveSlot] = useState<number>(6);
@@ -79,9 +79,18 @@ export const LightingStudioPage: React.FC = () => {
       });
       pushRecentColor(activeColor);
       updateStaged({ mode: 'per_key', perKey: nextPerKey });
+      notify(`Painted ${selectedKeys.size} selected keys with ${activeColor}.`, 'info');
     } else {
       pushRecentColor(activeColor);
-      stageSolidColor(activeColor, { activeThemeName: `Solid ${activeColor}` });
+      const nextPal = [...staged.palette];
+      nextPal[6] = activeColor;
+      updateStaged({
+        mode: 'static',
+        colorSlot: 'custom',
+        customHex: activeColor,
+        palette: nextPal,
+        activeThemeName: `Solid ${activeColor}`,
+      });
     }
   };
 
@@ -132,7 +141,7 @@ export const LightingStudioPage: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <select
               value={staged.mode}
-              onChange={(e) => selectHardwareMode(e.target.value as ModeName)}
+              onChange={(e) => updateStaged({ mode: e.target.value as ModeName })}
               className="studio-input py-1 text-[11px]"
             >
               {HARDWARE_MODES.map((m) => (
@@ -205,12 +214,42 @@ export const LightingStudioPage: React.FC = () => {
               onToggleFavorite={toggleFavoriteColor}
               onCommitColor={pushRecentColor}
             />
+            {(() => {
+              const [hDeg, sPct, vPct] = hexToHsv(activeColor);
+              return (
+                <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-white/[0.06] bg-obsidian-950/70 px-2 py-1.5 text-[9.5px]">
+                  {(
+                    [
+                      ['H', hDeg, 360, '°', (v: number) => handleWheelChange(hsvToHex(v, sPct, vPct))],
+                      ['S', sPct, 100, '%', (v: number) => handleWheelChange(hsvToHex(hDeg, v, vPct))],
+                      ['V', vPct, 100, '%', (v: number) => handleWheelChange(hsvToHex(hDeg, sPct, v))],
+                    ] as const
+                  ).map(([lbl, val, max, unit, fn]) => (
+                    <label key={lbl} className="flex flex-col gap-0.5">
+                      <span className="flex justify-between font-mono text-slate-400">
+                        <span>{lbl}</span>
+                        <span className="tabular text-slate-300">{val}{unit}</span>
+                      </span>
+                      <input
+                        type="range"
+                        aria-label={`HSV ${lbl}`}
+                        min={0}
+                        max={max}
+                        value={val}
+                        onChange={(e) => fn(Number(e.target.value))}
+                        className="w-full"
+                      />
+                    </label>
+                  ))}
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={applyColorToSelectedOrAll}
               className="studio-btn-accent justify-center py-1.5 text-[11px]"
             >
-              {selectedKeys.size > 0 ? `Paint ${selectedKeys.size} Keys` : 'Stage Solid Colour'}
+              {selectedKeys.size > 0 ? `Paint ${selectedKeys.size} Keys` : 'Apply to Whole Board'}
             </button>
           </div>
         </div>
@@ -313,6 +352,7 @@ export const LightingStudioPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   updateStaged({ palette: harmonyPalette, activeThemeName: `Harmony (${harmonyKind})` });
+                  notify('Pushed harmony colours to 7-slot hardware palette.', 'info');
                 }}
                 className="rounded-lg bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent hover:text-obsidian-950"
               >
@@ -360,7 +400,7 @@ export const LightingStudioPage: React.FC = () => {
                 onClick={() => applyGradient()}
                 className="rounded-lg bg-accent px-2.5 py-1 text-[10px] font-bold text-obsidian-950"
               >
-                Stage Gradient
+                Apply Gradient
               </button>
             </div>
 

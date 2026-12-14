@@ -32,6 +32,63 @@ export const GRADIENT_PRESETS: GradientPreset[] = [
   { name: 'Gold & Obsidian', stops: ['#111827', '#B45309', '#FACC15'], angle: 45 },
 ];
 
+
+export function isValidHex(hex: string): boolean {
+  return /^#[0-9A-Fa-f]{6}$/.test(hex.trim());
+}
+
+/** Convert 8-bit RGB (0..255) to HSV (h: 0..360, s: 0..100, v: 0..100). */
+export function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
+  const rn = Math.max(0, Math.min(255, r)) / 255;
+  const gn = Math.max(0, Math.min(255, g)) / 255;
+  const bn = Math.max(0, Math.min(255, b)) / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === rn) h = ((gn - bn) / d) % 6;
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h = Math.round(h * 60);
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : Math.round((d / max) * 100);
+  const v = Math.round(max * 100);
+  return [h, s, v];
+}
+
+/** Convert HSV (h: 0..360, s: 0..100, v: 0..100) to 8-bit RGB (0..255). */
+export function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
+  const hn = ((h % 360) + 360) % 360;
+  const sn = Math.max(0, Math.min(100, s)) / 100;
+  const vn = Math.max(0, Math.min(100, v)) / 100;
+  const c = vn * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = vn - c;
+  let r = 0, g = 0, b = 0;
+  if (hn < 60) [r, g, b] = [c, x, 0];
+  else if (hn < 120) [r, g, b] = [x, c, 0];
+  else if (hn < 180) [r, g, b] = [0, c, x];
+  else if (hn < 240) [r, g, b] = [0, x, c];
+  else if (hn < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [
+    Math.round((r + m) * 255),
+    Math.round((g + m) * 255),
+    Math.round((b + m) * 255),
+  ];
+}
+
+export function hexToHsv(hex: string): [number, number, number] {
+  const [r, g, b] = hexToRgb8(hex);
+  return rgbToHsv(r, g, b);
+}
+
+export function hsvToHex(h: number, s: number, v: number): string {
+  return rgb8ToHex(...hsvToRgb(h, s, v));
+}
+
 export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255;
   const gn = g / 255;
@@ -109,70 +166,55 @@ export function generateHarmonyPalette(baseHex: string, kind: HarmonyKind): stri
   }
 }
 
-const DEFAULT_VIBRANT_FALLBACK = [
-  '#FF0000',
-  '#FF8800',
-  '#FFFF00',
-  '#00FF00',
-  '#00FFFF',
-  '#0044FF',
-  '#FF00FF',
+const VIBRANT_FALLBACK_PALETTE = [
+  '#FF004C',
+  '#FF7A00',
+  '#FFE600',
+  '#00E676',
+  '#00E5FF',
+  '#7C3AED',
+  '#FF00AA',
 ];
 
-function isDarkBackgroundHex(hex: string): boolean {
+function isDarkColor(hex: string): boolean {
   try {
     const [r, g, b] = hexToRgb8(hex);
-    const maxChan = Math.max(r, g, b);
-    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return maxChan < 48 || lum < 0.09;
+    return Math.max(r, g, b) < 42;
   } catch {
     return true;
   }
 }
 
-/** Check whether a 7-slot palette contains multiple distinct visible colours. */
-export function hasMultiColorPalette(palette: string[]): boolean {
-  if (!Array.isArray(palette) || palette.length < 7) return false;
-  const visible = new Set(
-    palette.map((hx) => hx.toUpperCase()).filter((hx) => !isDarkBackgroundHex(hx))
-  );
-  return visible.size >= 3;
+/** Ensure a 7-slot palette has distinct, vibrant colours (never all-black or all-identical single colour). */
+export function ensureVibrantPalette(palette: string[]): string[] {
+  const cleaned = (palette || [])
+    .map((h) => sanitizeHex(h, '#00E5FF'))
+    .filter((h) => !isDarkColor(h));
+  const unique = Array.from(new Set(cleaned));
+  if (unique.length <= 1) {
+    const base = unique[0] ?? '#00E5FF';
+    return [...VIBRANT_FALLBACK_PALETTE.slice(0, 6), base];
+  }
+  const out: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    out.push(unique[i] ?? VIBRANT_FALLBACK_PALETTE[i]);
+  }
+  return out;
 }
 
-/** Ensure a 7-slot palette has vibrant multi-colour slots (preserving slot 6 if already bright). */
-export function ensureVibrantPalette(
-  palette: string[],
-  fallback: string[] = DEFAULT_VIBRANT_FALLBACK
-): string[] {
-  if (hasMultiColorPalette(palette)) {
-    return [...palette.slice(0, 7)];
-  }
-  const base = fallback.length === 7 ? [...fallback] : [...DEFAULT_VIBRANT_FALLBACK];
-  const slot6 = palette[6];
-  if (slot6 && !isDarkBackgroundHex(slot6)) {
-    base[6] = slot6.toUpperCase();
-  }
-  return base;
-}
-
-/** Extract 7 dominant vibrant colours from a per-key map (skipping dark background fills). */
+/** Extract 7 dominant vibrant distinct colours from a per-key map (filtering out dark background keys). */
 export function extractTopPalette(perKey: Record<string, string>, fallback = '#00E5FF'): string[] {
   const counts = new Map<string, number>();
   for (const hex of Object.values(perKey)) {
-    const up = hex.toUpperCase();
-    if (up === '#000000' || up === '#141926' || up === '#182032' || isDarkBackgroundHex(up)) continue;
+    const up = sanitizeHex(hex, fallback);
+    if (isDarkColor(up)) continue;
     counts.set(up, (counts.get(up) ?? 0) + 1);
   }
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  if (sorted.length === 0) return [...VIBRANT_FALLBACK_PALETTE];
   const result = sorted.slice(0, 7);
-  let padIdx = 0;
   while (result.length < 7) {
-    if (sorted.length > 0) {
-      result.push(sorted[padIdx % sorted.length]);
-    } else {
-      result.push(fallback);
-    }
-    padIdx++;
+    result.push(result[result.length % sorted.length] ?? fallback);
   }
   return result;
 }

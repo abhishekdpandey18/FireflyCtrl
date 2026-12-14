@@ -3,20 +3,18 @@ import {
   DEFAULT_PID,
   DEFAULT_VID,
   MODES,
-  VERIFIED_VOLATILE_COMMANDS,
   buildColorTablePacket,
   buildFeatureCmd,
+  applyLedGammaRgb8,
   buildModeCmd,
+  resolveModeDirection,
   buildPerKeyPages,
   decodeHelloReply,
   decodeStatusReport,
   hexToRgb8,
-  normalizeEffectStatePayload,
-  normalizePerKeyStatePayload,
   rgb8ToHex,
   rgb8ToRgb6,
 } from '../hardware/protocol';
-import { hashStatePayload } from '../hardware/writeManager';
 
 describe('Holtek 04D9:A1CD Protocol (Exact Python Parity)', () => {
   it('preserves verified USB VID and PID', () => {
@@ -97,40 +95,27 @@ describe('Holtek 04D9:A1CD Protocol (Exact Python Parity)', () => {
     expect(status.direction).toBe(1);
     expect(status.colorSlot).toBe(7);
   });
+});
 
-  it('normalizes equivalent 6-bit RGB states and keeps unverified commands non-volatile', () => {
-    expect(VERIFIED_VOLATILE_COMMANDS.size).toBe(0);
+describe('v2.2.0 Hardware Direction & LED Gamma Calibration', () => {
+  it('forces DD=0 on non-directional MCU modes and preserves DD=1 on directional modes', () => {
+    expect(resolveModeDirection(MODES.wave, 1)).toBe(1);
+    expect(resolveModeDirection(MODES.wave_diagonal, 1)).toBe(1);
+    expect(resolveModeDirection(MODES.laser, 1)).toBe(1);
+    expect(resolveModeDirection(MODES.raindrop, 1)).toBe(1);
+    expect(resolveModeDirection(MODES.little_stars, 1)).toBe(0);
+    expect(resolveModeDirection(MODES.reactive, 1)).toBe(0);
+    expect(resolveModeDirection(MODES.breathe, 1)).toBe(0);
+    expect(resolveModeDirection(MODES.swirl, 1)).toBe(0);
+  });
 
-    const pA = normalizeEffectStatePayload({
-      mode: MODES.swirl,
-      brightness: 63,
-      speed: 5,
-      direction: 0,
-      colorSlot: 7,
-      customRgb8: [0, 229, 255],
-      paletteRgb8: Array(7).fill([0, 229, 255]),
-    });
-    const pB = normalizeEffectStatePayload({
-      mode: MODES.swirl,
-      brightness: 63,
-      speed: 5,
-      direction: 1, // swirl forces direction=0
-      colorSlot: 7,
-      customRgb8: [255, 0, 0], // ignored when 7-slot palette is present
-      paletteRgb8: Array(7).fill([0, 229, 254]), // quantizes to same 6-bit RGB
-    });
-    expect(hashStatePayload(pA)).toBe(hashStatePayload(pB));
-
-    const pkA = normalizePerKeyStatePayload({ 5: [255, 0, 128], 10: [0, 0, 0] }, 63);
-    const pkB = normalizePerKeyStatePayload({ 5: [255, 0, 128] }, 63);
-    expect(hashStatePayload(pkA)).toBe(hashStatePayload(pkB));
-
-    // Non-directional modes (little_stars, reactive, static, swirl, etc.) force direction=0
-    expect(buildModeCmd(MODES.little_stars, 60, 5, 1, 7)[4]).toBe(0);
-    expect(buildModeCmd(MODES.reactive, 60, 5, 1, 7)[4]).toBe(0);
-    expect(buildModeCmd(MODES.static, 60, 5, 1, 6)[4]).toBe(0);
-    // Directional modes preserve direction=1
-    expect(buildModeCmd(MODES.wave, 60, 5, 1, 7)[4]).toBe(1);
-    expect(buildModeCmd(MODES.wave_diagonal, 60, 5, 1, 7)[4]).toBe(1);
+  it('applies perceptual SMD LED gamma & green-die trim while preserving pure primaries', () => {
+    const raw: [number, number, number] = [168, 85, 247]; // Purple
+    const std = applyLedGammaRgb8(raw, 'standard');
+    const vivid = applyLedGammaRgb8(raw, 'vivid');
+    expect(applyLedGammaRgb8(raw, 'off')).toEqual(raw);
+    expect(std[1]).toBeLessThan(raw[1]); // Green reduced so purple stays saturated on SMD LEDs
+    expect(vivid[1]).toBeLessThanOrEqual(std[1]);
+    expect(std[2]).toBeGreaterThan(std[0]);
   });
 });

@@ -33,6 +33,7 @@ export const DeviceModal: React.FC = () => {
     reconnectDevice,
     disconnectDevice,
     refreshStatus,
+    runAll128LedTest,
     notify,
   } = useStudio();
 
@@ -159,6 +160,15 @@ export const DeviceModal: React.FC = () => {
 
                   <button
                     type="button"
+                    onClick={() => void runAll128LedTest('#00E5FF')}
+                    className="studio-btn text-xs"
+                    title="Writes cyan to all 128 LED slots (0..127) directly to verify all 6 physical rows light up"
+                  >
+                    <span>Test All 128 LEDs</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => void disconnectDevice()}
                     className="studio-btn border-rose-500/30 text-xs text-rose-300 hover:bg-rose-500/10"
                   >
@@ -205,24 +215,21 @@ export const DeviceModal: React.FC = () => {
                 </div>
               </div>
               {deviceStatus?.rawHello && (
-                <div className="col-span-2 border-t border-slate-800/80 pt-2.5 sm:col-span-4">
-                  <span className="text-slate-500">0x80 Hello Reply: </span>
-                  <code className="font-mono text-[11px] text-emerald-400">
-                    {deviceStatus.rawHello}
-                  </code>
-                </div>
-              )}
-              {deviceStatus?.rawStatus && (
-                <div className="col-span-2 border-t border-slate-800/80 pt-2 sm:col-span-4">
-                  <span className="text-slate-500">0x04 Status: </span>
-                  <code className="font-mono text-[11px] text-accent">
-                    {deviceStatus.rawStatus}
-                  </code>
-                  {deviceStatus.mode !== null && (
-                    <span className="ml-2 font-mono text-[10px] text-slate-400">
-                      (MM=0x{deviceStatus.mode.toString(16).padStart(2, '0')} BB={deviceStatus.brightness ?? '-'} SS={deviceStatus.speed ?? '-'} DD={deviceStatus.direction ?? '-'} CC={deviceStatus.colorSlot ?? '-'})
-                    </span>
-                  )}
+                <div className="col-span-2 space-y-1 border-t border-slate-800/80 pt-2.5 sm:col-span-4">
+                  <div>
+                    <span className="text-slate-500">0x80 Hello Reply: </span>
+                    <code className="font-mono text-[11px] text-emerald-400">
+                      {deviceStatus.rawHello}
+                    </code>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">0x04 Status (MM BB SS DD CC): </span>
+                    <code className="font-mono text-[11px] text-sky-300">
+                      {deviceStatus.mode !== null
+                        ? `MM=0x${deviceStatus.mode.toString(16).toUpperCase().padStart(2, '0')} BB=${deviceStatus.brightness ?? '-'} SS=${deviceStatus.speed ?? '-'} DD=${deviceStatus.direction ?? '-'} CC=${deviceStatus.colorSlot ?? '-'}${deviceStatus.rawStatus ? `  [${deviceStatus.rawStatus}]` : ''}`
+                        : 'No unsolicited 0x04 report yet (cycle Fn+Ins then click Probe)'}
+                    </code>
+                  </div>
                 </div>
               )}
             </div>

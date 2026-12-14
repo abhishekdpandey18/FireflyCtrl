@@ -3,8 +3,8 @@ import { createProjectFromPreset, sampleAnimationAtTime } from '../effects/anima
 import { applyEasing, generatePerKeyDesign, PER_KEY_DESIGNS } from '../effects/generators';
 
 describe('Animation Engine & Per-Key Generators', () => {
-  it('generates all 36 per-key designs with 87 keys each', () => {
-    expect(PER_KEY_DESIGNS.length).toBe(36);
+  it('generates all 60 per-key designs with 87 keys each', () => {
+    expect(PER_KEY_DESIGNS.length).toBe(60);
     for (const name of PER_KEY_DESIGNS) {
       const map = generatePerKeyDesign(name);
       expect(Object.keys(map).length).toBe(87);

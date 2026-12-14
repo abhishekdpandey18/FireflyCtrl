@@ -188,7 +188,7 @@ export class WebHidFireflyTransport implements FireflyTransport {
       throw new Error('Keyboard control interface is not connected.');
     }
     await withRetry(() => withTimeout(this.controlDevice!.sendFeatureReport(0x00, payload8 as BufferSource), 3500, "Feature report TX"));
-    await sleep(15);
+    await sleep(25);
   }
 
   public async receiveFeatureReport(): Promise<Uint8Array> {

@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import { NavSection, StagedLightingState, useStudio } from '../store/useStudioStore';
 import { MODE_LABELS } from '../hardware/protocol';
-import { getFlashGuardStatusView } from '../hardware/writeManager';
 
 const PAGE_TITLES: Record<NavSection, string> = {
   dashboard: 'Dashboard',
+  static: 'Static Studio',
   keyboard: 'Keyboard Studio',
   lighting: 'Lighting Studio',
   animation: 'Animation Studio',
@@ -36,8 +36,10 @@ export const TopBar: React.FC = () => {
     hasUnappliedChanges,
     isApplying,
     connectionState,
-    isSimulated,
     flashStats,
+    isSimulated,
+    hardwareSyncState,
+    deviceStatus,
     applyToKeyboard,
     revertStaged,
     undo,
@@ -79,14 +81,11 @@ export const TopBar: React.FC = () => {
     notify('Swapped A ↔ B lighting comparison.', 'info');
   };
 
-  const fgStatus = getFlashGuardStatusView({
-    connectionState,
-    isSimulated,
-    hasUnappliedChanges,
-    flashStats,
-  });
-  const isWriting = !isSimulated && flashStats.phase === 'writing';
-  const isQueued = !isSimulated && flashStats.phase === 'queued';
+  const cooldownActive = !isSimulated && flashStats.secondsUntilNextWrite > 0;
+  const cooldownPct = cooldownActive
+    ? Math.max(0, Math.min(100, (flashStats.secondsUntilNextWrite / flashStats.minIntervalSec) * 100))
+    : 0;
+
   const brightnessPct = Math.round((staged.brightness / 63) * 100);
 
   return (
@@ -97,32 +96,45 @@ export const TopBar: React.FC = () => {
           {PAGE_TITLES[nav]}
         </h1>
         <span className="hidden h-3.5 w-px bg-white/10 sm:inline-block" />
-        <div className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a10] px-2 py-0.5 text-[10.5px]">
+        <div
+          className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a10] px-2 py-0.5 text-[10.5px]"
+          title={
+            hardwareSyncState === 'disconnected'
+              ? 'Local Preview only — connect GK-37 or Simulator to apply'
+              : hardwareSyncState === 'hw_unverified'
+              ? `Connected to GK-37 • Hardware state ${deviceStatus?.mode !== null && deviceStatus?.mode !== undefined ? `reported 0x${deviceStatus.mode.toString(16).toUpperCase().padStart(2, '0')}` : 'unverified until Apply'}`
+              : hardwareSyncState === 'hw_synced'
+              ? 'Last applied configuration matches staged state'
+              : hardwareSyncState === 'hw_staged'
+              ? 'Local staged edits not yet applied to GK-37 hardware'
+              : hardwareSyncState === 'simulated_synced'
+              ? 'Applied to Simulated GK-37 (0 physical writes)'
+              : 'Staged locally for Simulated GK-37'
+          }
+        >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              fgStatus.tone === 'rose'
-                ? 'bg-rose-400'
-                : fgStatus.tone === 'amber'
-                ? 'animate-pulse bg-amber-400'
-                : fgStatus.tone === 'accent'
-                ? 'animate-pulse bg-accent'
-                : fgStatus.tone === 'emerald'
-                ? hasUnappliedChanges
-                  ? 'bg-amber-400'
-                  : 'bg-emerald-400'
-                : 'bg-slate-500'
+              hardwareSyncState === 'hw_synced'
+                ? 'bg-emerald-400'
+                : hardwareSyncState === 'simulated_synced'
+                ? 'bg-sky-400'
+                : hardwareSyncState === 'disconnected'
+                ? 'bg-slate-500'
+                : 'animate-pulse bg-amber-400'
             }`}
           />
           <span className="font-medium text-slate-300">
-            {connectionState !== 'connected'
-              ? 'Local'
-              : isWriting
-              ? 'Syncing'
-              : isQueued
-              ? 'Queued'
-              : hasUnappliedChanges
-              ? 'Staged'
-              : 'Synced'}
+            {hardwareSyncState === 'disconnected'
+              ? 'Local Preview'
+              : hardwareSyncState === 'hw_unverified'
+              ? 'HW Unverified'
+              : hardwareSyncState === 'hw_synced'
+              ? 'Applied (HW)'
+              : hardwareSyncState === 'hw_staged'
+              ? 'Staged (HW)'
+              : hardwareSyncState === 'simulated_synced'
+              ? 'Applied (Sim)'
+              : 'Staged (Sim)'}
           </span>
         </div>
         <span className="hidden truncate text-[11px] text-slate-400 lg:inline">
@@ -159,6 +171,7 @@ export const TopBar: React.FC = () => {
             type="button"
             onClick={undo}
             disabled={!canUndo}
+            aria-label="Undo"
             title={`Undo (Ctrl+Z) • ${undoCount} steps`}
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-slate-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30"
           >
@@ -169,6 +182,7 @@ export const TopBar: React.FC = () => {
             type="button"
             onClick={redo}
             disabled={!canRedo}
+            aria-label="Redo"
             title={`Redo (Ctrl+Y) • ${redoCount} steps`}
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-slate-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30"
           >
@@ -233,6 +247,7 @@ export const TopBar: React.FC = () => {
               })})`
             )
           }
+          aria-label="Quick-Save Current Lighting as Profile"
           title="Quick-Save Current Lighting as Profile"
           className="studio-btn px-2 py-1 text-xs"
         >
@@ -242,6 +257,7 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={randomizeCohesiveTheme}
+          aria-label="Generate Cohesive Random Theme"
           title="Generate Cohesive Random Theme"
           className="studio-btn px-2 py-1 text-xs"
         >
@@ -251,6 +267,7 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShortcutsModalOpen(true)}
+          aria-label="Keyboard Shortcuts"
           title="Keyboard Shortcuts (?)"
           className="studio-btn px-2 py-1 text-xs"
         >
@@ -283,27 +300,29 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => void applyToKeyboard(false)}
-          disabled={isWriting || (isApplying && !isQueued && isSimulated)}
-          title="Apply final configuration to keyboard (Ctrl+Enter)"
+          disabled={isApplying || cooldownActive}
+          title="Apply staged configuration to keyboard (Ctrl+Enter)"
           className="studio-btn-accent relative overflow-hidden px-3 py-1 text-xs"
         >
+          {cooldownActive && (
+            <span
+              className="absolute inset-y-0 left-0 bg-obsidian-950/35 transition-all"
+              style={{ width: `${cooldownPct}%` }}
+            />
+          )}
           <span className="relative z-10 inline-flex items-center gap-1.5">
-            {isWriting || (isApplying && !isQueued) ? (
+            {isApplying ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : isQueued ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : hasUnappliedChanges || connectionState !== 'connected' ? (
+            ) : hasUnappliedChanges ? (
               <Send className="h-3.5 w-3.5" />
             ) : (
               <Check className="h-3.5 w-3.5" />
             )}
             <span className="tabular">
-              {isWriting
-                ? 'Syncing...'
-                : isQueued
-                ? `Queued ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
-                : connectionState === 'connected' && !hasUnappliedChanges
-                ? 'Synced'
+              {isApplying
+                ? 'Applying...'
+                : cooldownActive
+                ? `Wait ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
                 : 'Apply'}
             </span>
           </span>

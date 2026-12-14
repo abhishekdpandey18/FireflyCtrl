@@ -19,7 +19,6 @@ import { KeyboardCanvas } from '../components/KeyboardCanvas';
 import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import { renderHardwareEffectFrame } from '../effects/effectEngine';
 import { MODE_LABELS, ModeName } from '../hardware/protocol';
-import { getFlashGuardStatusView } from '../hardware/writeManager';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
 import { DOM_CODE_TO_GK37 } from '../utils/colorTools';
 
@@ -53,7 +52,6 @@ export const DashboardPage: React.FC = () => {
     connectionState,
     isSimulated,
     deviceStatus,
-    hasUnappliedChanges,
     flashStats,
     ledMapping,
     preferences,
@@ -150,12 +148,10 @@ export const DashboardPage: React.FC = () => {
     return Math.round(38 + ledMa);
   }, [previewColors, activeRenderState.brightness]);
 
-  const fgStatus = getFlashGuardStatusView({
-    connectionState,
-    isSimulated,
-    hasUnappliedChanges,
-    flashStats,
-  });
+  const flashPct = isSimulated
+    ? 0
+    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
+  const remainingWrites = Math.max(0, flashStats.maxWritesPerHour - flashStats.writesLastHour);
   const calibratedCount = Object.keys(ledMapping).length;
 
   return (
@@ -241,12 +237,7 @@ export const DashboardPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() =>
-                stageSolidColor('#F59E0B', {
-                  activeThemeName: 'Night 20%',
-                  brightness: 13,
-                })
-              }
+              onClick={() => stageSolidColor('#F59E0B', 'Night 20%', 13)}
               className="rounded-lg border border-slate-800 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:border-amber-400/50"
             >
               <Moon className="mr-1 inline h-3 w-3" />
@@ -360,7 +351,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => selectHardwareMode(m)}
+                  onClick={() => selectHardwareMode(m, { activeThemeName: MODE_LABELS[m] })}
                   className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
                     staged.mode === m
                       ? 'bg-accent text-obsidian-950'
@@ -406,13 +397,10 @@ export const DashboardPage: React.FC = () => {
                   title={p.name}
                   onClick={() => {
                     pushRecentColor(p.hex);
-                    if (p.mode === 'static') {
-                      stageSolidColor(p.hex, { activeThemeName: p.name });
+                    if (p.mode === 'wave') {
+                      selectHardwareMode('wave', { colorSlot: 'rainbow', activeThemeName: p.name });
                     } else {
-                      selectHardwareMode(p.mode, {
-                        activeThemeName: p.name,
-                        colorSlot: p.colorSlot,
-                      });
+                      stageSolidColor(p.hex, p.name);
                     }
                   }}
                   className="group flex flex-col items-center gap-1 rounded-lg border border-slate-800 bg-obsidian-950 p-1.5 transition hover:border-white/40"
@@ -492,39 +480,21 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* FlashGuard Status */}
-            <div className="rounded-lg border border-white/[0.07] bg-[#080a10] p-2">
+            {/* FlashGuard Meter */}
+            <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="flex items-center gap-1 font-semibold text-slate-300">
-                  <ShieldCheck
-                    className={`h-3 w-3 ${
-                      fgStatus.tone === 'rose'
-                        ? 'text-rose-400'
-                        : fgStatus.tone === 'amber'
-                        ? 'text-amber-400'
-                        : fgStatus.tone === 'accent'
-                        ? 'text-accent'
-                        : 'text-emerald-400'
-                    }`}
-                  />
-                  FlashGuard
+                <span className="flex items-center gap-1 font-semibold text-emerald-300">
+                  <ShieldCheck className="h-3 w-3" /> FlashGuard
                 </span>
-                <span
-                  className={`font-mono font-semibold ${
-                    fgStatus.tone === 'rose'
-                      ? 'text-rose-300'
-                      : fgStatus.tone === 'amber'
-                      ? 'text-amber-300'
-                      : fgStatus.tone === 'accent'
-                      ? 'text-accent'
-                      : 'text-emerald-300'
-                  }`}
-                >
-                  {fgStatus.badge}
-                </span>
+                <span className="font-mono text-slate-300">{isSimulated ? 'Sim (0 wear)' : `${remainingWrites} left / hr`}</span>
               </div>
-              <div className="mt-1 truncate text-[10px] text-slate-400">
-                {fgStatus.summary}
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full transition-all ${
+                    flashPct > 80 ? 'bg-rose-400' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.max(4, flashPct)}%` }}
+                />
               </div>
             </div>
           </div>

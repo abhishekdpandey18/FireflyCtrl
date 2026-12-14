@@ -126,7 +126,7 @@ function drawBoard(ctx: CanvasRenderingContext2D, keyColors: Record<string, stri
   }
 }
 
-export const MiniKeyboardPreview: React.FC<MiniKeyboardPreviewProps> = ({
+export const MiniKeyboardPreview: React.FC<MiniKeyboardPreviewProps> = React.memo(({
   mode,
   brightness = 56,
   speed = 4,
@@ -221,4 +221,5 @@ export const MiniKeyboardPreview: React.FC<MiniKeyboardPreviewProps> = ({
       />
     </div>
   );
-};
+});
+MiniKeyboardPreview.displayName = 'MiniKeyboardPreview';

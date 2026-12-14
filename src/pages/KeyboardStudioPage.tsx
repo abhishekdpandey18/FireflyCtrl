@@ -521,27 +521,38 @@ export const KeyboardStudioPage: React.FC = () => {
             <input type="text" value={templateSearch} onChange={(e) => setTemplateSearch(e.target.value)} placeholder="Filter templates..." className="studio-input w-32 py-0.5 text-[10px]" />
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-3 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-4">
-            {PER_KEY_DESIGNS.filter((n) => n.toLowerCase().includes(templateSearch.trim().toLowerCase())).map((name) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => {
-                  updateStaged({
-                    mode: 'per_key',
-                    perKey: generatePerKeyDesign(name),
-                    activeThemeName: name,
-                  });
-                }}
-                className={`truncate rounded-lg border px-2 py-1.5 text-left text-[10px] font-medium transition ${
-                  staged.activeThemeName === name
-                    ? 'border-accent bg-accent/15 text-white'
-                    : 'border-slate-800 bg-obsidian-950 text-slate-300 hover:border-accent/50 hover:text-white'
-                }`}
-                title={name}
-              >
-                {name}
-              </button>
-            ))}
+            {PER_KEY_DESIGNS.filter((n) => n.toLowerCase().includes(templateSearch.trim().toLowerCase())).map((name) => {
+              const sampleMap = generatePerKeyDesign(name);
+              const s1 = sampleMap.ESC ?? '#00E5FF';
+              const s2 = sampleMap.G ?? '#A855F7';
+              const s3 = sampleMap.RIGHT ?? '#FF007F';
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => {
+                    updateStaged({
+                      mode: 'per_key',
+                      brightness: staged.brightness <= 0 ? 56 : staged.brightness,
+                      perKey: sampleMap,
+                      activeThemeName: name,
+                    });
+                  }}
+                  className={`flex flex-col gap-1 rounded-lg border px-2 py-1.5 text-left text-[10px] font-medium transition ${
+                    staged.activeThemeName === name
+                      ? 'border-accent bg-accent/15 text-white'
+                      : 'border-white/[0.08] bg-[#090c13] text-slate-300 hover:border-accent/50 hover:text-white'
+                  }`}
+                  title={name}
+                >
+                  <span className="truncate w-full">{name}</span>
+                  <span
+                    className="h-1 w-full rounded-full"
+                    style={{ background: `linear-gradient(90deg, ${s1}, ${s2}, ${s3})` }}
+                  />
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -41,7 +41,7 @@ const GAP = 4;
 const VIEW_W = BOARD_WIDTH_U * UNIT + PAD_X * 2;
 const VIEW_H = BOARD_HEIGHT_U * UNIT + PAD_Y * 2;
 
-export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
+export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = React.memo(({
   keyColors,
   onionSkinColors = null,
   pressedKeys = new Set<string>(),
@@ -463,4 +463,5 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
       </svg>
     </div>
   );
-};
+});
+KeyboardCanvas.displayName = 'KeyboardCanvas';

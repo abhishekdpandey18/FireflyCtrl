@@ -14,10 +14,10 @@ import {
   PanelLeftOpen,
   Crosshair,
   Search,
+  Layers,
 } from 'lucide-react';
 import { NavSection, useStudio } from '../store/useStudioStore';
 import { APP_NAME, APP_VERSION } from '../version';
-import { getFlashGuardStatusView } from '../hardware/writeManager';
 
 interface NavGroup {
   label: string;
@@ -34,21 +34,22 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Studio',
     items: [
       { id: 'dashboard', label: 'Dashboard', shortcut: 'Alt+1', icon: LayoutDashboard },
-      { id: 'keyboard', label: 'Keyboard Studio', shortcut: 'Alt+2', icon: Keyboard },
-      { id: 'lighting', label: 'Lighting Studio', shortcut: 'Alt+3', icon: Palette },
-      { id: 'animation', label: 'Animation Studio', shortcut: 'Alt+4', icon: Film },
+      { id: 'static', label: 'Static Studio', shortcut: 'Alt+2', icon: Layers },
+      { id: 'keyboard', label: 'Keyboard Studio', shortcut: 'Alt+3', icon: Keyboard },
+      { id: 'lighting', label: 'Lighting Studio', shortcut: 'Alt+4', icon: Palette },
+      { id: 'animation', label: 'Animation Studio', shortcut: 'Alt+5', icon: Film },
     ],
   },
   {
     label: 'Library',
     items: [
-      { id: 'effects', label: 'Effects Library', shortcut: 'Alt+5', icon: Sparkles },
-      { id: 'profiles', label: 'Profiles & Themes', shortcut: 'Alt+6', icon: FolderKanban },
+      { id: 'effects', label: 'Effects Library', shortcut: 'Alt+6', icon: Sparkles },
+      { id: 'profiles', label: 'Profiles & Themes', shortcut: 'Alt+7', icon: FolderKanban },
     ],
   },
   {
     label: 'System',
-    items: [{ id: 'settings', label: 'Settings', shortcut: 'Alt+7', icon: Settings }],
+    items: [{ id: 'settings', label: 'Settings', shortcut: 'Alt+8', icon: Settings }],
   },
 ];
 
@@ -61,7 +62,6 @@ export const Sidebar: React.FC = () => {
     connectionState,
     isSimulated,
     deviceStatus,
-    hasUnappliedChanges,
     flashStats,
     ledMapping,
     setDeviceModalOpen,
@@ -69,12 +69,9 @@ export const Sidebar: React.FC = () => {
     setCommandPaletteOpen,
   } = useStudio();
 
-  const fgStatus = getFlashGuardStatusView({
-    connectionState,
-    isSimulated,
-    hasUnappliedChanges,
-    flashStats,
-  });
+  const flashPct = isSimulated
+    ? 0
+    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
   const calCount = Object.keys(ledMapping).length;
 
   return (
@@ -150,6 +147,8 @@ export const Sidebar: React.FC = () => {
                   key={id}
                   type="button"
                   onClick={() => setNav(id)}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={label}
                   title={sidebarCollapsed ? `${label} (${shortcut})` : undefined}
                   className={`group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     sidebarCollapsed ? 'justify-center' : 'justify-between'
@@ -255,40 +254,40 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setNav('settings')}
-            title="View FlashGuard communication status in Settings"
+            title="Configure FlashGuard in Settings"
             className="w-full rounded-lg border border-white/[0.07] bg-[#080a10] p-2 text-left transition hover:border-white/15"
           >
             <div className="flex items-center justify-between text-[10.5px]">
               <span className="flex items-center gap-1.5 font-semibold text-slate-300">
-                <ShieldCheck
-                  className={`h-3.5 w-3.5 ${
-                    fgStatus.tone === 'rose'
-                      ? 'text-rose-400'
-                      : fgStatus.tone === 'amber'
-                      ? 'text-amber-400'
-                      : fgStatus.tone === 'accent'
-                      ? 'text-accent'
-                      : 'text-emerald-400'
-                  }`}
-                />
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                 FlashGuard
               </span>
-              <span
-                className={`tabular font-mono text-[10px] ${
-                  fgStatus.tone === 'rose'
-                    ? 'text-rose-300'
-                    : fgStatus.tone === 'amber'
-                    ? 'text-amber-300'
-                    : fgStatus.tone === 'accent'
-                    ? 'text-accent'
-                    : 'text-emerald-300'
-                }`}
-              >
-                {fgStatus.badge}
+              <span className="tabular font-mono text-[10px] text-slate-400">
+                {isSimulated
+                  ? 'Sim (0 wear)'
+                  : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
               </span>
             </div>
-            <div className="mt-1 truncate text-[9.5px] text-slate-500">
-              {fgStatus.summary}
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800/90">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  isSimulated
+                    ? 'bg-amber-400/60'
+                    : flashPct > 80
+                    ? 'bg-rose-500'
+                    : flashPct > 50
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+                style={{ width: `${Math.max(4, flashPct)}%` }}
+              />
+            </div>
+            <div className="mt-1 text-[9.5px] text-slate-500">
+              {isSimulated
+                ? 'Simulator • 0 hardware writes'
+                : flashStats.secondsUntilNextWrite > 0
+                ? `Cooldown: ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
+                : 'Protected • 0 writes on preview'}
             </div>
           </button>
         )}

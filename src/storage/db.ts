@@ -6,9 +6,8 @@ import { APP_VERSION } from '../version';
  */
 
 import type { AnimationProjectData } from '../effects/animationEngine';
-import type { ColorSlotName, ModeName } from '../hardware/protocol';
+import type { ColorSlotName, LedGammaMode, ModeName } from '../hardware/protocol';
 import type { LedMappingData } from '../hardware/ledMapping';
-import type { FlashPersistenceData } from '../hardware/writeManager';
 import { DEFAULT_PALETTE_HEX } from '../effects/presets';
 
 export interface FireflyProfile {
@@ -28,8 +27,24 @@ export interface FireflyProfile {
   updatedAt: number;
 }
 
+export type SurfaceTheme = 'obsidian' | 'carbon' | 'slate';
+export type StartupNavSection =
+  | 'dashboard'
+  | 'static'
+  | 'keyboard'
+  | 'lighting'
+  | 'animation'
+  | 'effects'
+  | 'profiles'
+  | 'settings';
+
+export const STORAGE_SCHEMA_VERSION = 2;
+
 export interface UserPreferences {
+  schemaVersion: number;
   accentHex: string;
+  surfaceTheme: SurfaceTheme;
+  defaultNav: StartupNavSection;
   recentColors: string[];
   favoriteColors: string[];
   favoriteEffects: string[];
@@ -43,10 +58,16 @@ export interface UserPreferences {
   showBeginnerTips: boolean;
   onboardingCompleted: boolean;
   previewHeight: number;
+  ledGammaMode: LedGammaMode;
+  favoriteStaticTemplates: string[];
+  recentStaticTemplates: string[];
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
+  schemaVersion: STORAGE_SCHEMA_VERSION,
   accentHex: '#00E5FF',
+  surfaceTheme: 'obsidian',
+  defaultNav: 'dashboard',
   recentColors: ['#00E5FF', '#A855F7', '#FF007F', '#22C55E', '#F97316', '#FFFFFF'],
   favoriteColors: ['#00E5FF', '#A855F7', '#EF4444', '#22C55E', '#FACC15', '#EC4899'],
   favoriteEffects: ['rainbow_wave', 'theme_cyberpunk', 'theme_matrix'],
@@ -60,13 +81,77 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showBeginnerTips: false,
   onboardingCompleted: true,
   previewHeight: 195,
+  ledGammaMode: 'standard',
+  favoriteStaticTemplates: ['min_pure_white', 'gam_cyberpunk', 'grad_cyan_purple', 'aes_sakura', 'adv_wasd_highlight'],
+  recentStaticTemplates: [],
 };
 
-function sanitizePreferences(raw: (Partial<UserPreferences> & Record<string, unknown>) | null | undefined): UserPreferences {
-  if (!raw) return { ...DEFAULT_PREFERENCES };
-  const clean = { ...raw };
-  delete clean.flashGuardBypass;
-  return { ...DEFAULT_PREFERENCES, ...(clean as Partial<UserPreferences>) };
+const VALID_NAV_SECTIONS: StartupNavSection[] = [
+  'dashboard',
+  'static',
+  'keyboard',
+  'lighting',
+  'animation',
+  'effects',
+  'profiles',
+  'settings',
+];
+
+const VALID_SURFACE_THEMES: SurfaceTheme[] = ['obsidian', 'carbon', 'slate'];
+const VALID_GAMMA_MODES: LedGammaMode[] = ['off', 'standard', 'vivid'];
+const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
+/** Safely sanitize/migrate stored or imported preferences without deleting valid user fields. */
+export function sanitizePreferences(raw: unknown): UserPreferences {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PREFERENCES };
+  const r = raw as Record<string, unknown>;
+  const strArr = (v: unknown, fallback: string[]) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [...fallback];
+  const hexArr = (v: unknown, fallback: string[]) => {
+    const clean = strArr(v, fallback)
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => HEX_RE.test(s));
+    return clean.length > 0 ? clean : [...fallback];
+  };
+
+  return {
+    schemaVersion: STORAGE_SCHEMA_VERSION,
+    accentHex:
+      typeof r.accentHex === 'string' && HEX_RE.test(r.accentHex.trim())
+        ? r.accentHex.trim().toUpperCase()
+        : DEFAULT_PREFERENCES.accentHex,
+    surfaceTheme: VALID_SURFACE_THEMES.includes(r.surfaceTheme as SurfaceTheme)
+      ? (r.surfaceTheme as SurfaceTheme)
+      : DEFAULT_PREFERENCES.surfaceTheme,
+    defaultNav: VALID_NAV_SECTIONS.includes(r.defaultNav as StartupNavSection)
+      ? (r.defaultNav as StartupNavSection)
+      : DEFAULT_PREFERENCES.defaultNav,
+    recentColors: hexArr(r.recentColors, DEFAULT_PREFERENCES.recentColors).slice(0, 16),
+    favoriteColors: hexArr(r.favoriteColors, DEFAULT_PREFERENCES.favoriteColors).slice(0, 24),
+    favoriteEffects: strArr(r.favoriteEffects, DEFAULT_PREFERENCES.favoriteEffects),
+    defaultBrightness: Number.isFinite(Number(r.defaultBrightness))
+      ? Math.max(0, Math.min(63, Math.round(Number(r.defaultBrightness))))
+      : DEFAULT_PREFERENCES.defaultBrightness,
+    defaultSpeed: Number.isFinite(Number(r.defaultSpeed))
+      ? Math.max(1, Math.min(7, Math.round(Number(r.defaultSpeed))))
+      : DEFAULT_PREFERENCES.defaultSpeed,
+    activeProfileId: typeof r.activeProfileId === 'string' ? r.activeProfileId : DEFAULT_PREFERENCES.activeProfileId,
+    uiDensity: r.uiDensity === 'compact' ? 'compact' : 'comfortable',
+    highContrastLegends: Boolean(r.highContrastLegends),
+    reducedMotion: Boolean(r.reducedMotion),
+    autoReconnect: typeof r.autoReconnect === 'boolean' ? r.autoReconnect : DEFAULT_PREFERENCES.autoReconnect,
+    showBeginnerTips: Boolean(r.showBeginnerTips),
+    onboardingCompleted:
+      typeof r.onboardingCompleted === 'boolean' ? r.onboardingCompleted : DEFAULT_PREFERENCES.onboardingCompleted,
+    previewHeight: Number.isFinite(Number(r.previewHeight))
+      ? Math.max(140, Math.min(340, Math.round(Number(r.previewHeight))))
+      : DEFAULT_PREFERENCES.previewHeight,
+    ledGammaMode: VALID_GAMMA_MODES.includes(r.ledGammaMode as LedGammaMode)
+      ? (r.ledGammaMode as LedGammaMode)
+      : DEFAULT_PREFERENCES.ledGammaMode,
+    favoriteStaticTemplates: strArr(r.favoriteStaticTemplates, DEFAULT_PREFERENCES.favoriteStaticTemplates),
+    recentStaticTemplates: strArr(r.recentStaticTemplates, DEFAULT_PREFERENCES.recentStaticTemplates).slice(0, 12),
+  };
 }
 
 export const DEFAULT_PROFILES: FireflyProfile[] = [
@@ -113,7 +198,7 @@ export const DEFAULT_PROFILES: FireflyProfile[] = [
     direction: 0,
     colorSlot: 'custom',
     customHex: '#FFFFFF',
-    palette: [...DEFAULT_PALETTE_HEX.slice(0, 6), '#FFFFFF'],
+    palette: Array(7).fill('#FFFFFF'),
     perKey: {},
     favorite: true,
     updatedAt: 1734170000002,
@@ -193,7 +278,7 @@ export const DEFAULT_PROFILES: FireflyProfile[] = [
     direction: 0,
     colorSlot: 'custom',
     customHex: '#F59E0B',
-    palette: [...DEFAULT_PALETTE_HEX.slice(0, 6), '#F59E0B'],
+    palette: Array(7).fill('#F59E0B'),
     perKey: {},
     favorite: false,
     updatedAt: 1734170000007,
@@ -266,12 +351,26 @@ export function migrateProfile(raw: Partial<FireflyProfile>): FireflyProfile {
     speed: Number.isFinite(raw.speed) ? Math.max(1, Math.min(7, Number(raw.speed))) : 4,
     direction: raw.direction ? 1 : 0,
     colorSlot: (raw.colorSlot as ColorSlotName) || 'rainbow',
-    customHex: raw.customHex || '#00E5FF',
+    customHex:
+      typeof raw.customHex === 'string' && HEX_RE.test(raw.customHex.trim())
+        ? raw.customHex.trim().toUpperCase()
+        : '#00E5FF',
     palette:
       Array.isArray(raw.palette) && raw.palette.length === 7
-        ? [...raw.palette]
+        ? raw.palette.map((c, idx) =>
+            typeof c === 'string' && HEX_RE.test(c.trim())
+              ? c.trim().toUpperCase()
+              : DEFAULT_PALETTE_HEX[idx] ?? '#00E5FF'
+          )
         : [...DEFAULT_PALETTE_HEX],
-    perKey: raw.perKey && typeof raw.perKey === 'object' ? { ...raw.perKey } : {},
+    perKey:
+      raw.perKey && typeof raw.perKey === 'object'
+        ? Object.fromEntries(
+            Object.entries(raw.perKey).filter(
+              ([, v]) => typeof v === 'string' && HEX_RE.test(v.trim())
+            ).map(([k, v]) => [k, v.trim().toUpperCase()])
+          )
+        : {},
     favorite: Boolean(raw.favorite),
     updatedAt: raw.updatedAt || Date.now(),
   };
@@ -341,12 +440,12 @@ export const fireflyDb = {
   },
 
   async getPreferences(): Promise<UserPreferences> {
-    const saved = await this.getKv<Partial<UserPreferences> & Record<string, unknown>>('preferences');
+    const saved = await this.getKv<Partial<UserPreferences>>('preferences');
     return sanitizePreferences(saved);
   },
 
   async savePreferences(prefs: UserPreferences): Promise<void> {
-    await this.setKv('preferences', sanitizePreferences(prefs as UserPreferences & Record<string, unknown>));
+    await this.setKv('preferences', sanitizePreferences(prefs));
   },
 
   async getLedMapping(): Promise<LedMappingData | null> {
@@ -357,11 +456,11 @@ export const fireflyDb = {
     await this.setKv('led_mapping', data);
   },
 
-  async getFlashHistory(): Promise<FlashPersistenceData | null> {
-    return this.getKv<FlashPersistenceData>('flash_history');
+  async getFlashHistory(): Promise<{ timestamps: number[]; lastStateHash: string | null } | null> {
+    return this.getKv<{ timestamps: number[]; lastStateHash: string | null }>('flash_history');
   },
 
-  async saveFlashHistory(data: FlashPersistenceData): Promise<void> {
+  async saveFlashHistory(data: { timestamps: number[]; lastStateHash: string | null }): Promise<void> {
     await this.setKv('flash_history', data);
   },
 
@@ -402,7 +501,7 @@ export const fireflyDb = {
       await this.saveLedMapping(backup.ledMapping);
     }
     if (backup.preferences) {
-      await this.savePreferences(sanitizePreferences(backup.preferences as Partial<UserPreferences> & Record<string, unknown>));
+      await this.savePreferences(sanitizePreferences(backup.preferences));
     }
   },
 };

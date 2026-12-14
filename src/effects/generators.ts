@@ -110,6 +110,30 @@ export const PER_KEY_DESIGNS: string[] = [
   'Tokyo Night',
   'Catppuccin Mocha',
   'All White Studio',
+  'Crimson Ember',
+  'Emerald Pulse',
+  'Royal Amethyst',
+  'Solar Flare',
+  'Midnight Indigo',
+  'Neon Lime',
+  'Magenta Storm',
+  'Cobalt Ice',
+  'Amber Gold',
+  'Cherry Blossom',
+  'Acid Rain',
+  'Obsidian Cyan',
+  'Volcanic Ash',
+  'Mint Breeze',
+  'Ultraviolet',
+  'Coral Reef',
+  'Titanium Steel',
+  'Razer Chroma',
+  'HyperX Red',
+  'Corsair Yellow',
+  'Synth Grid',
+  'Matrix Rain',
+  'Pastel Peach',
+  'Dual Neon Split',
 ];
 
 export function generatePerKeyDesign(name: string): Record<string, string> {
@@ -299,6 +323,78 @@ export function generatePerKeyDesign(name: string): Record<string, string> {
         break;
       case 'All White Studio':
         out[kid] = '#FFFFFF';
+        break;
+      case 'Crimson Ember':
+        out[kid] = multiStop(['#FF002B', '#FF4500', '#FF9100'], (x + (1 - y)) * 0.5);
+        break;
+      case 'Emerald Pulse':
+        out[kid] = k.group === 'modifier' || k.group === 'arrow' ? '#00E5FF' : multiStop(['#00C853', '#00E676', '#69F0AE'], x);
+        break;
+      case 'Royal Amethyst':
+        out[kid] = k.group === 'function' || k.group === 'arrow' ? '#F59E0B' : multiStop(['#6D28D9', '#9333EA', '#C026D3'], x);
+        break;
+      case 'Solar Flare':
+        out[kid] = multiStop(['#FF1744', '#FF6D00', '#FFD600', '#FF6D00'], Math.hypot(x - 0.5, y - 0.5) * 1.4);
+        break;
+      case 'Midnight Indigo':
+        out[kid] = k.group === 'modifier' ? '#00E5FF' : multiStop(['#1D4ED8', '#4F46E5', '#7C3AED'], x);
+        break;
+      case 'Neon Lime':
+        out[kid] = k.group === 'modifier' || k.group === 'function' ? '#00E5FF' : '#76FF03';
+        break;
+      case 'Magenta Storm':
+        out[kid] = multiStop(['#FF007F', '#D500F9', '#651FFF'], (x * 0.7 + y * 0.3));
+        break;
+      case 'Cobalt Ice':
+        out[kid] = multiStop(['#0052FF', '#00B0FF', '#00E5FF', '#B2EBF2'], x);
+        break;
+      case 'Amber Gold':
+        out[kid] = k.group === 'modifier' || k.group === 'arrow' ? '#FF3D00' : multiStop(['#FF8F00', '#FFB300', '#FFD54F'], x);
+        break;
+      case 'Cherry Blossom':
+        out[kid] = k.group === 'modifier' ? '#FF1744' : multiStop(['#FF4081', '#FF80AB', '#FFE4EC'], y);
+        break;
+      case 'Acid Rain':
+        out[kid] = (k.row + Math.round(k.x)) % 2 === 0 ? '#76FF03' : '#00E5FF';
+        break;
+      case 'Obsidian Cyan':
+        out[kid] = k.group === 'alpha' ? '#00E5FF' : k.group === 'arrow' ? '#FF007F' : '#2563EB';
+        break;
+      case 'Volcanic Ash':
+        out[kid] = k.row >= 4 ? '#FF3D00' : k.row >= 2 ? '#FF6D00' : '#FFB300';
+        break;
+      case 'Mint Breeze':
+        out[kid] = multiStop(['#00BFA5', '#1DE9B6', '#00E5FF'], (x + y) * 0.5);
+        break;
+      case 'Ultraviolet':
+        out[kid] = multiStop(['#311B92', '#6200EA', '#AA00FF', '#FF00AA'], x);
+        break;
+      case 'Coral Reef':
+        out[kid] = multiStop(['#FF5252', '#FF7043', '#00BFA5', '#00E5FF'], x);
+        break;
+      case 'Titanium Steel':
+        out[kid] = k.group === 'modifier' ? '#38BDF8' : k.group === 'function' ? '#94A3B8' : '#E2E8F0';
+        break;
+      case 'Razer Chroma':
+        out[kid] = k.group === 'alpha' ? '#00FF00' : multiStop(['#00FF00', '#00E5FF', '#7C3AED'], x);
+        break;
+      case 'HyperX Red':
+        out[kid] = ['W', 'A', 'S', 'D', 'ESC', 'UP', 'DOWN', 'LEFT', 'RIGHT'].includes(kid) ? '#FFFFFF' : '#FF0022';
+        break;
+      case 'Corsair Yellow':
+        out[kid] = ['W', 'A', 'S', 'D', 'SPACE'].includes(kid) ? '#00E5FF' : k.group === 'modifier' ? '#FF6D00' : '#FFD600';
+        break;
+      case 'Synth Grid':
+        out[kid] = k.row % 2 === 0 ? '#FF007F' : '#00F0FF';
+        break;
+      case 'Matrix Rain':
+        out[kid] = multiStop(['#004D00', '#00C853', '#00FF41', '#B9F6CA'], (x * 3 + y) % 1);
+        break;
+      case 'Pastel Peach':
+        out[kid] = multiStop(['#FF6B6B', '#FFA07A', '#FFD93D'], x);
+        break;
+      case 'Dual Neon Split':
+        out[kid] = x < 0.5 ? '#FF0055' : '#00E5FF';
         break;
       default:
         out[kid] = '#00E5FF';

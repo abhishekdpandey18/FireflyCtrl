@@ -489,9 +489,9 @@ export const CalibrationWizardModal: React.FC = () => {
                   <div className="grid grid-cols-4 gap-1 text-[10px]">
                     {[
                       { label: 'Off', val: 0 },
-                      { label: '2.0s', val: 2.0 },
-                      { label: '3.0s', val: 3.0 },
-                      { label: '4.5s', val: 4.5 },
+                      { label: '1.5s', val: 1.5 },
+                      { label: '2.5s', val: 2.5 },
+                      { label: '4.0s', val: 4.0 },
                     ].map((opt) => (
                       <button
                         key={opt.label}

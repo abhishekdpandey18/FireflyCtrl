@@ -40,6 +40,44 @@ export const MODES = {
 
 export type ModeName = keyof typeof MODES;
 
+export const DIRECTIONAL_MODE_IDS = new Set<number>([
+  MODES.wave,
+  MODES.wave_diagonal,
+  MODES.laser,
+  MODES.raindrop,
+]);
+
+/** Only directional MCU modes accept DD=1; all others strictly receive DD=0. */
+export function resolveModeDirection(mode: number, direction: number): number {
+  return DIRECTIONAL_MODE_IDS.has(Math.trunc(mode)) ? (direction ? 1 : 0) : 0;
+}
+
+export type LedGammaMode = 'off' | 'standard' | 'vivid';
+
+/**
+ * Perceptual sRGB -> linear SMD RGB LED gamma & green-die compensation.
+ * Physical SMD 5050/3528 LEDs are linear in PWM duty cycle and their green die
+ * is noticeably brighter than red/blue, making linear 6-bit purples/oranges look
+ * washed-out pastel white. Applying gamma (~2.2 or ~2.6) + slight green trim
+ * restores rich, screen-accurate saturation on the GK-37 hardware.
+ */
+export function applyLedGammaRgb8(rgb: RGBTuple, mode: LedGammaMode = 'standard'): RGBTuple {
+  if (mode === 'off') return rgb;
+  const gamma = mode === 'vivid' ? 2.6 : 2.2;
+  const gScale = mode === 'vivid' ? 0.80 : 0.86;
+  const bScale = mode === 'vivid' ? 0.92 : 0.96;
+
+  const mapCh = (v: number, scale: number): number => {
+    const n = clamp(v, 0, 255) / 255;
+    if (n <= 0) return 0;
+    const out = Math.round(Math.pow(n, gamma) * 255 * scale);
+    // Keep non-zero dim accents from collapsing to 0 unless truly black
+    return v >= 16 && out < 5 ? 5 : clamp(out, 0, 255);
+  };
+
+  return [mapCh(rgb[0], 1.0), mapCh(rgb[1], gScale), mapCh(rgb[2], bScale)];
+}
+
 export const MODE_LABELS: Record<ModeName, string> = {
   static: 'Static',
   breathe: 'Breathing',
@@ -159,20 +197,6 @@ export function buildFeatureCmd(
   ]);
 }
 
-/** Modes whose hardware animation supports a left/right direction flag (`DD`). */
-export const DIRECTIONAL_MODE_IDS: ReadonlySet<number> = new Set<number>([
-  MODES.wave,
-  MODES.wave_diagonal,
-  MODES.laser,
-  MODES.raindrop,
-]);
-
-export function resolveModeDirection(mode: number, direction: number): 0 | 1 {
-  const m = Math.trunc(mode) & 0xff;
-  if (!DIRECTIONAL_MODE_IDS.has(m)) return 0;
-  return direction ? 1 : 0;
-}
-
 /** Build 0x08 mode feature report: 08 MM BB SS DD CC C4 3B. */
 export function buildModeCmd(
   mode: number,
@@ -277,86 +301,6 @@ export function decodeHelloReply(raw: Uint8Array): string | null {
     return `0x${fw.toString(16).toUpperCase().padStart(4, '0')}`;
   }
   return null;
-}
-
-export type HardwareOperationKind = 'read_probe' | 'volatile_hid' | 'persistent_flash';
-
-/**
- * Registry of HID command opcodes independently verified on CB-GK-37 firmware
- * to update volatile RAM only without touching MCU flash.
- * Currently empty: none of 0x08, 0x30, or 0x12 are verified volatile-only,
- * so all lighting write commands are conservatively treated as persistent flash writes.
- */
-export const VERIFIED_VOLATILE_COMMANDS: ReadonlySet<number> = new Set<number>();
-
-export function isVerifiedVolatileCommand(commandId: number): boolean {
-  return VERIFIED_VOLATILE_COMMANDS.has(commandId & 0xff);
-}
-
-export interface EffectHardwareSpec {
-  mode: number;
-  brightness?: number;
-  speed?: number;
-  direction?: number;
-  colorSlot?: number;
-  customRgb8?: RGBTuple | null;
-  paletteRgb8?: RGBTuple[] | null;
-}
-
-/**
- * Normalize an effect command into the exact quantized 6-bit HID state
- * transmitted by 0x30 + 0x08 so identical hardware states deduplicate cleanly.
- */
-export function normalizeEffectStatePayload(spec: EffectHardwareSpec): Record<string, unknown> {
-  const mode = Math.trunc(spec.mode) & 0xff;
-  const brightness = clamp(Math.trunc(spec.brightness ?? 48), 0, 63);
-  const speed = clamp(Math.trunc(spec.speed ?? 4), 1, 7);
-  const direction = resolveModeDirection(mode, spec.direction ?? 0);
-  const colorSlot = clamp(Math.trunc(spec.colorSlot ?? 7), 0, 7);
-
-  const customRgb6: RGBTuple = spec.customRgb8
-    ? rgb8ToRgb6(...spec.customRgb8)
-    : [63, 63, 63];
-
-  const effectiveSlotsRgb6: RGBTuple[] =
-    spec.paletteRgb8 && spec.paletteRgb8.length === 7
-      ? spec.paletteRgb8.map((rgb) => rgb8ToRgb6(...rgb))
-      : DEFAULT_COLOR_SLOTS.map((slot, idx) => (idx === 6 ? customRgb6 : ([...slot] as RGBTuple)));
-
-  return {
-    type: 'effect',
-    mode,
-    brightness,
-    speed,
-    direction,
-    color_slot: colorSlot,
-    palette_rgb6: effectiveSlotsRgb6,
-  };
-}
-
-/**
- * Normalize a per-key static map into the exact quantized 6-bit HID state
- * transmitted by 0x12 pages + 0x08 (0x33), omitting unlit/zero LEDs.
- */
-export function normalizePerKeyStatePayload(
-  ledColorsRgb8: Record<number, RGBTuple>,
-  brightness = 63
-): Record<string, unknown> {
-  const normalizedLeds: Record<string, RGBTuple> = {};
-  for (const [k, v] of Object.entries(ledColorsRgb8)) {
-    const idx = Number(k);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= 128) continue;
-    const [r6, g6, b6] = rgb8ToRgb6(v[0], v[1], v[2]);
-    if (r6 > 0 || g6 > 0 || b6 > 0) {
-      normalizedLeds[String(idx)] = [r6, g6, b6];
-    }
-  }
-
-  return {
-    type: 'per_key',
-    brightness: clamp(Math.trunc(brightness), 0, 63),
-    leds: normalizedLeds,
-  };
 }
 
 /** Decode 12-byte status input report: 04 00 xx 08 MM BB SS DD CC C4 3B ff. */
