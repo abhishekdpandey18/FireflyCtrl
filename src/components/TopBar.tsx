@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { NavSection, StagedLightingState, useStudio } from '../store/useStudioStore';
 import { MODE_LABELS } from '../hardware/protocol';
+import { getFlashGuardStatusView } from '../hardware/writeManager';
 
 const PAGE_TITLES: Record<NavSection, string> = {
   dashboard: 'Dashboard',
@@ -35,8 +36,8 @@ export const TopBar: React.FC = () => {
     hasUnappliedChanges,
     isApplying,
     connectionState,
+    isSimulated,
     flashStats,
-    preferences,
     applyToKeyboard,
     revertStaged,
     undo,
@@ -78,11 +79,14 @@ export const TopBar: React.FC = () => {
     notify('Swapped A ↔ B lighting comparison.', 'info');
   };
 
-  const cooldownActive = !preferences.flashGuardBypass && flashStats.secondsUntilNextWrite > 0;
-  const cooldownPct = cooldownActive
-    ? Math.max(0, Math.min(100, (flashStats.secondsUntilNextWrite / flashStats.minIntervalSec) * 100))
-    : 0;
-
+  const fgStatus = getFlashGuardStatusView({
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    flashStats,
+  });
+  const isWriting = !isSimulated && flashStats.phase === 'writing';
+  const isQueued = !isSimulated && flashStats.phase === 'queued';
   const brightnessPct = Math.round((staged.brightness / 63) * 100);
 
   return (
@@ -96,11 +100,29 @@ export const TopBar: React.FC = () => {
         <div className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#080a10] px-2 py-0.5 text-[10.5px]">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              hasUnappliedChanges ? 'animate-pulse bg-amber-400' : 'bg-emerald-400'
+              fgStatus.tone === 'rose'
+                ? 'bg-rose-400'
+                : fgStatus.tone === 'amber'
+                ? 'animate-pulse bg-amber-400'
+                : fgStatus.tone === 'accent'
+                ? 'animate-pulse bg-accent'
+                : fgStatus.tone === 'emerald'
+                ? hasUnappliedChanges
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400'
+                : 'bg-slate-500'
             }`}
           />
           <span className="font-medium text-slate-300">
-            {hasUnappliedChanges ? 'Staged' : 'Synced'}
+            {connectionState !== 'connected'
+              ? 'Local'
+              : isWriting
+              ? 'Syncing'
+              : isQueued
+              ? 'Queued'
+              : hasUnappliedChanges
+              ? 'Staged'
+              : 'Synced'}
           </span>
         </div>
         <span className="hidden truncate text-[11px] text-slate-400 lg:inline">
@@ -261,29 +283,27 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => void applyToKeyboard(false)}
-          disabled={isApplying || cooldownActive}
-          title="Apply staged configuration to keyboard (Ctrl+Enter)"
+          disabled={isWriting || (isApplying && !isQueued && isSimulated)}
+          title="Apply final configuration to keyboard (Ctrl+Enter)"
           className="studio-btn-accent relative overflow-hidden px-3 py-1 text-xs"
         >
-          {cooldownActive && (
-            <span
-              className="absolute inset-y-0 left-0 bg-obsidian-950/35 transition-all"
-              style={{ width: `${cooldownPct}%` }}
-            />
-          )}
           <span className="relative z-10 inline-flex items-center gap-1.5">
-            {isApplying ? (
+            {isWriting || (isApplying && !isQueued) ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : hasUnappliedChanges ? (
+            ) : isQueued ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : hasUnappliedChanges || connectionState !== 'connected' ? (
               <Send className="h-3.5 w-3.5" />
             ) : (
               <Check className="h-3.5 w-3.5" />
             )}
             <span className="tabular">
-              {isApplying
-                ? 'Applying...'
-                : cooldownActive
-                ? `Wait ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
+              {isWriting
+                ? 'Syncing...'
+                : isQueued
+                ? `Queued ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
+                : connectionState === 'connected' && !hasUnappliedChanges
+                ? 'Synced'
                 : 'Apply'}
             </span>
           </span>

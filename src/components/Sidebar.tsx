@@ -14,10 +14,10 @@ import {
   PanelLeftOpen,
   Crosshair,
   Search,
-  Infinity as InfinityIcon,
 } from 'lucide-react';
 import { NavSection, useStudio } from '../store/useStudioStore';
 import { APP_NAME, APP_VERSION } from '../version';
+import { getFlashGuardStatusView } from '../hardware/writeManager';
 
 interface NavGroup {
   label: string;
@@ -61,17 +61,20 @@ export const Sidebar: React.FC = () => {
     connectionState,
     isSimulated,
     deviceStatus,
+    hasUnappliedChanges,
     flashStats,
-    preferences,
     ledMapping,
     setDeviceModalOpen,
     setCalibrationModalOpen,
     setCommandPaletteOpen,
   } = useStudio();
 
-  const flashPct = preferences.flashGuardBypass
-    ? 0
-    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
+  const fgStatus = getFlashGuardStatusView({
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    flashStats,
+  });
   const calCount = Object.keys(ledMapping).length;
 
   return (
@@ -252,40 +255,40 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setNav('settings')}
-            title="Configure FlashGuard in Settings"
+            title="View FlashGuard communication status in Settings"
             className="w-full rounded-lg border border-white/[0.07] bg-[#080a10] p-2 text-left transition hover:border-white/15"
           >
             <div className="flex items-center justify-between text-[10.5px]">
               <span className="flex items-center gap-1.5 font-semibold text-slate-300">
-                {preferences.flashGuardBypass ? (
-                  <InfinityIcon className="h-3.5 w-3.5 text-accent" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                )}
+                <ShieldCheck
+                  className={`h-3.5 w-3.5 ${
+                    fgStatus.tone === 'rose'
+                      ? 'text-rose-400'
+                      : fgStatus.tone === 'amber'
+                      ? 'text-amber-400'
+                      : fgStatus.tone === 'accent'
+                      ? 'text-accent'
+                      : 'text-emerald-400'
+                  }`}
+                />
                 FlashGuard
               </span>
-              <span className="tabular font-mono text-[10px] text-slate-400">
-                {preferences.flashGuardBypass
-                  ? 'Unlimited'
-                  : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
+              <span
+                className={`tabular font-mono text-[10px] ${
+                  fgStatus.tone === 'rose'
+                    ? 'text-rose-300'
+                    : fgStatus.tone === 'amber'
+                    ? 'text-amber-300'
+                    : fgStatus.tone === 'accent'
+                    ? 'text-accent'
+                    : 'text-emerald-300'
+                }`}
+              >
+                {fgStatus.badge}
               </span>
             </div>
-            {!preferences.flashGuardBypass && (
-              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800/90">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    flashPct > 80 ? 'bg-rose-500' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
-                  }`}
-                  style={{ width: `${Math.max(4, flashPct)}%` }}
-                />
-              </div>
-            )}
-            <div className="mt-1 text-[9.5px] text-slate-500">
-              {preferences.flashGuardBypass
-                ? 'Cap disabled • Dedupe active'
-                : flashStats.secondsUntilNextWrite > 0
-                ? `Cooldown: ${flashStats.secondsUntilNextWrite.toFixed(1)}s`
-                : 'Ready • 0 writes on preview'}
+            <div className="mt-1 truncate text-[9.5px] text-slate-500">
+              {fgStatus.summary}
             </div>
           </button>
         )}

@@ -8,6 +8,7 @@ import { APP_VERSION } from '../version';
 import type { AnimationProjectData } from '../effects/animationEngine';
 import type { ColorSlotName, ModeName } from '../hardware/protocol';
 import type { LedMappingData } from '../hardware/ledMapping';
+import type { FlashPersistenceData } from '../hardware/writeManager';
 import { DEFAULT_PALETTE_HEX } from '../effects/presets';
 
 export interface FireflyProfile {
@@ -42,7 +43,6 @@ export interface UserPreferences {
   showBeginnerTips: boolean;
   onboardingCompleted: boolean;
   previewHeight: number;
-  flashGuardBypass: boolean;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -60,8 +60,14 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showBeginnerTips: false,
   onboardingCompleted: true,
   previewHeight: 195,
-  flashGuardBypass: false,
 };
+
+function sanitizePreferences(raw: (Partial<UserPreferences> & Record<string, unknown>) | null | undefined): UserPreferences {
+  if (!raw) return { ...DEFAULT_PREFERENCES };
+  const clean = { ...raw };
+  delete clean.flashGuardBypass;
+  return { ...DEFAULT_PREFERENCES, ...(clean as Partial<UserPreferences>) };
+}
 
 export const DEFAULT_PROFILES: FireflyProfile[] = [
   {
@@ -335,12 +341,12 @@ export const fireflyDb = {
   },
 
   async getPreferences(): Promise<UserPreferences> {
-    const saved = await this.getKv<Partial<UserPreferences>>('preferences');
-    return { ...DEFAULT_PREFERENCES, ...(saved ?? {}) };
+    const saved = await this.getKv<Partial<UserPreferences> & Record<string, unknown>>('preferences');
+    return sanitizePreferences(saved);
   },
 
   async savePreferences(prefs: UserPreferences): Promise<void> {
-    await this.setKv('preferences', prefs);
+    await this.setKv('preferences', sanitizePreferences(prefs as UserPreferences & Record<string, unknown>));
   },
 
   async getLedMapping(): Promise<LedMappingData | null> {
@@ -351,11 +357,11 @@ export const fireflyDb = {
     await this.setKv('led_mapping', data);
   },
 
-  async getFlashHistory(): Promise<{ timestamps: number[]; lastStateHash: string | null } | null> {
-    return this.getKv<{ timestamps: number[]; lastStateHash: string | null }>('flash_history');
+  async getFlashHistory(): Promise<FlashPersistenceData | null> {
+    return this.getKv<FlashPersistenceData>('flash_history');
   },
 
-  async saveFlashHistory(data: { timestamps: number[]; lastStateHash: string | null }): Promise<void> {
+  async saveFlashHistory(data: FlashPersistenceData): Promise<void> {
     await this.setKv('flash_history', data);
   },
 
@@ -396,7 +402,7 @@ export const fireflyDb = {
       await this.saveLedMapping(backup.ledMapping);
     }
     if (backup.preferences) {
-      await this.savePreferences({ ...DEFAULT_PREFERENCES, ...backup.preferences });
+      await this.savePreferences(sanitizePreferences(backup.preferences as Partial<UserPreferences> & Record<string, unknown>));
     }
   },
 };

@@ -27,7 +27,7 @@ All HID packet logic lives in `src/hardware/` with zero UI dependencies and pres
 | `0x12` + `0x33` Per-Key | 4 × 128B Output + Mode | Flags `0x10`, R6, G6, B6 pages → switches to mode `0x33` (Per-Key Static) |
 
 - **Target Device**: Vendor ID `0x04D9`, Product ID `0xA1CD`, Control Interface `0xFF01`, Status Interface `0xFF02`.
-- **FlashGuard Safety**: Protects MCU flash with `2.0s` cooldown, `60 writes/hr` cap, and deterministic state-hash deduplication. Simulator writes and Calibration test pulses never consume hardware flash quota, and power users can toggle **Unlimited Writes** in **Settings → FlashGuard**.
+- **FlashGuard Communication Manager**: Keeps all colour picking, per-key painting, theme/profile editing, and animation previews 100% local with zero HID writes while experimenting. When you click **Apply**, FlashGuard batches hardware updates (`0x30 + 0x08` or `0x30 + 0x12×4 + 0x08`), deduplicates identical quantized 6-bit RGB states, coalesces rapid Apply clicks into the final configuration (`1.5s` cooldown), reconciles device state against `0x80`/`0x04` status probes, and enforces a rolling `240 writes/hr` safeguard on persistent flash operations without bypass toggles. Because `0x08`, `0x30`, and `0x12` have not been independently verified as volatile-only on GK-37 firmware, all lighting writes are conservatively managed as persistent flash operations.
 - **Hardware Verification Note**: Automated Vitest suites verify HID packet bytes, FlashGuard, LED mapping, storage, and animations against `SimulatedFireflyDevice`. Physical USB HID behavior must be verified directly on a real CB-GK-37 keyboard.
 
 ---
@@ -39,16 +39,16 @@ All HID packet logic lives in `src/hardware/` with zero UI dependencies and pres
 - **Categorized Sidebar & Executive TopBar**: Grouped navigation (`Studio` / `Library` / `System`) with active left accent rail, hover `Alt+1–7` shortcut hints, page breadcrumbs, global **Quick Brightness** mini-slider, and **A/B Lighting Compare Slot** (`Pin A` / `A↔B` swap).
 - **Live USB LED Power Draw Estimator**: Added real-time estimated `5V` USB current draw (`mA`) on the Dashboard based on active RGB channel intensity and brightness across all 87 keys.
 - **1-Click Profile Apply & XL Preview**: Added `XL` (`330px`) preset to the resizable preview dock, 1-click **Apply** button alongside **Stage** on every Profile card, and clickable Footer/Sidebar FlashGuard telemetry badges.
+- **FlashGuard Intelligent Communication Manager**: Replaced rigid lockouts and bypass switches with local-first editing, exact 6-bit hardware state deduplication, request coalescing during `1.5s` cooldowns, verified-only volatile command gating, `240 writes/hr` rolling persistent-flash protection, and concise status telemetry.
 - **Structured Changelog**: Added full release-by-release version history in `README.md`.
 
-### `v2.0.3` — Resizable Preview, Animated Theme Thumbnails & Unlimited Writes
+### `v2.0.3` — Resizable Preview & Animated Theme Thumbnails
 - **Resizable Live Keyboard Preview**: Added drag-to-resize bottom handle and `S / M / L` height presets (`110px–340px`, persisted in IndexedDB) across Dashboard, Keyboard Studio, Lighting Studio, and Animation Studio.
 - **Live Animated Mini-Keyboard Previews**: Added shared-clock HTML5 Canvas 87-key miniature previews to every card in **Profiles & Themes** and **Effects Library** (rendering hardware modes, per-key layouts, and simulated animations live).
-- **Unlimited Writes Mode**: Added **Unlimited Writes (Disable 60/hr Cap)** toggle in **Settings → FlashGuard** to remove hourly cap and cooldown lockouts while preserving duplicate-write deduplication.
 
-### `v2.0.2` — FlashGuard Simulator & Calibration Fix
-- Fixed Simulator mode and LED Calibration single-LED test pulses counting against the physical `60/hr` FlashGuard cap and persisting to IndexedDB.
-- Added 1-click **Reset Write Counter** button in **Settings → FlashGuard** alongside **Reset Dedupe Hash**.
+### `v2.0.2` — FlashGuard Simulator Isolation
+- Isolated `SimulatedFireflyDevice` from physical hardware flash tracking so dry-run exploration never touches persistent FlashGuard state.
+- Added **Invalidate Cached State** action in **Settings → FlashGuard**.
 
 ### `v2.0.1` — Clean Matte-Dark Refinement
 - Removed verbose onboarding copy, beginner popups/banners by default, ambient neon glow bleed, and keyboard chassis text/watermarks for a cleaner professional aesthetic.
@@ -80,7 +80,7 @@ All HID packet logic lives in `src/hardware/` with zero UI dependencies and pres
 
 ```bash
 npm install
-npm test        # Run Vitest unit & integration suite (31 tests)
+npm test        # Run Vitest unit & integration suite (39 tests)
 npm run dev     # Start local Vite dev server
 npm run build   # Type-check (tsc) and build production dist/
 ```

@@ -19,6 +19,7 @@ import { KeyboardCanvas } from '../components/KeyboardCanvas';
 import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import { renderHardwareEffectFrame } from '../effects/effectEngine';
 import { MODE_LABELS, ModeName } from '../hardware/protocol';
+import { getFlashGuardStatusView } from '../hardware/writeManager';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
 import { DOM_CODE_TO_GK37 } from '../utils/colorTools';
 
@@ -50,6 +51,7 @@ export const DashboardPage: React.FC = () => {
     connectionState,
     isSimulated,
     deviceStatus,
+    hasUnappliedChanges,
     flashStats,
     ledMapping,
     preferences,
@@ -146,10 +148,12 @@ export const DashboardPage: React.FC = () => {
     return Math.round(38 + ledMa);
   }, [previewColors, activeRenderState.brightness]);
 
-  const flashPct = preferences.flashGuardBypass
-    ? 0
-    : Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
-  const remainingWrites = Math.max(0, flashStats.maxWritesPerHour - flashStats.writesLastHour);
+  const fgStatus = getFlashGuardStatusView({
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    flashStats,
+  });
   const calibratedCount = Object.keys(ledMapping).length;
 
   return (
@@ -489,21 +493,39 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* FlashGuard Meter */}
-            <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+            {/* FlashGuard Status */}
+            <div className="rounded-lg border border-white/[0.07] bg-[#080a10] p-2">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="flex items-center gap-1 font-semibold text-emerald-300">
-                  <ShieldCheck className="h-3 w-3" /> FlashGuard
+                <span className="flex items-center gap-1 font-semibold text-slate-300">
+                  <ShieldCheck
+                    className={`h-3 w-3 ${
+                      fgStatus.tone === 'rose'
+                        ? 'text-rose-400'
+                        : fgStatus.tone === 'amber'
+                        ? 'text-amber-400'
+                        : fgStatus.tone === 'accent'
+                        ? 'text-accent'
+                        : 'text-emerald-400'
+                    }`}
+                  />
+                  FlashGuard
                 </span>
-                <span className="font-mono text-slate-300">{preferences.flashGuardBypass ? 'Unlimited' : `${remainingWrites} left / hr`}</span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full transition-all ${
-                    flashPct > 80 ? 'bg-rose-400' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
+                <span
+                  className={`font-mono font-semibold ${
+                    fgStatus.tone === 'rose'
+                      ? 'text-rose-300'
+                      : fgStatus.tone === 'amber'
+                      ? 'text-amber-300'
+                      : fgStatus.tone === 'accent'
+                      ? 'text-accent'
+                      : 'text-emerald-300'
                   }`}
-                  style={{ width: `${Math.max(4, flashPct)}%` }}
-                />
+                >
+                  {fgStatus.badge}
+                </span>
+              </div>
+              <div className="mt-1 truncate text-[10px] text-slate-400">
+                {fgStatus.summary}
               </div>
             </div>
           </div>

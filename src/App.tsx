@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ShieldCheck, Crosshair, Command, Keyboard } from 'lucide-react';
 import { NavSection, StudioProvider, useStudio } from './store/useStudioStore';
+import { getFlashGuardStatusView } from './hardware/writeManager';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { APP_FULL_TITLE } from './version';
 import { Sidebar } from './components/Sidebar';
@@ -25,6 +26,9 @@ const StudioShell: React.FC = () => {
     toasts,
     dismissToast,
     preferences,
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
     flashStats,
     ledMapping,
     setNav,
@@ -142,6 +146,12 @@ const StudioShell: React.FC = () => {
 
   const calibratedCount = Object.keys(ledMapping).length;
   const compact = preferences.uiDensity === 'compact';
+  const fgStatus = getFlashGuardStatusView({
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    flashStats,
+  });
 
   return (
     <div className="relative flex h-screen w-screen overflow-hidden bg-obsidian-950 text-slate-100">
@@ -211,13 +221,21 @@ const StudioShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setNav('settings')}
-              title="Open FlashGuard settings"
+              title="Open FlashGuard communication settings"
               className="tabular inline-flex items-center gap-1 hover:text-white"
             >
-              <ShieldCheck className="h-3 w-3 text-emerald-400" />
-              <span>
-                FlashGuard: {preferences.flashGuardBypass ? 'Unlimited' : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
-              </span>
+              <ShieldCheck
+                className={`h-3 w-3 ${
+                  fgStatus.tone === 'rose'
+                    ? 'text-rose-400'
+                    : fgStatus.tone === 'amber'
+                    ? 'text-amber-400'
+                    : fgStatus.tone === 'accent'
+                    ? 'text-accent'
+                    : 'text-emerald-400'
+                }`}
+              />
+              <span>{fgStatus.footerLabel}</span>
             </button>
           </div>
         </footer>

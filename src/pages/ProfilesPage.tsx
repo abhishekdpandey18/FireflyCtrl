@@ -30,7 +30,7 @@ export const ProfilesPage: React.FC = () => {
     profiles,
     activeProfileId,
     loadProfileToStage,
-    applyToKeyboard,
+    applyProfile,
     saveCurrentAsProfile,
     renameProfile,
     duplicateProfile,
@@ -364,11 +364,8 @@ export const ProfilesPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        loadProfileToStage(prof);
-                        setTimeout(() => void applyToKeyboard(false), 40);
-                      }}
-                      title="Load theme and immediately push to connected GK-37"
+                      onClick={() => void applyProfile(prof)}
+                      title="Load theme and apply final configuration to connected GK-37"
                       className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                     >
                       Apply

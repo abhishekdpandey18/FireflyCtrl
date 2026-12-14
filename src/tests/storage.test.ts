@@ -51,4 +51,13 @@ describe('IndexedDB Profile Persistence & JSON Import/Export', () => {
     expect(roundTrip.name).toBe('Kali Legacy');
     expect(roundTrip.brightness).toBe(50);
   });
+
+  it('strips legacy flashGuardBypass from persisted preferences and backups', async () => {
+    await fireflyDb.setKv('preferences', {
+      accentHex: '#00E5FF',
+      flashGuardBypass: true,
+    });
+    const prefs = await fireflyDb.getPreferences();
+    expect('flashGuardBypass' in prefs).toBe(false);
+  });
 });

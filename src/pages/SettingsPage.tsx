@@ -16,6 +16,7 @@ import {
   Crosshair,
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
+import { getFlashGuardStatusView } from '../hardware/writeManager';
 import { ACCENT_PRESETS } from '../effects/presets';
 import { isSecureContextForWebHid, isWebHidSupported } from '../hardware/webHidTransport';
 import { FullWorkspaceBackup } from '../storage/db';
@@ -46,9 +47,12 @@ export const SettingsPage: React.FC = () => {
     preferences,
     updatePreferences,
     resetPreferences,
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    refreshStatus,
     flashStats,
     resetFlashDedupe,
-    resetFlashHistory,
     ledMapping,
     ledCollisions,
     importLedMapping,
@@ -65,6 +69,12 @@ export const SettingsPage: React.FC = () => {
   const webHidOk = isWebHidSupported();
   const secureOk = isSecureContextForWebHid();
   const indexedDbOk = typeof indexedDB !== 'undefined';
+  const fgStatus = getFlashGuardStatusView({
+    connectionState,
+    isSimulated,
+    hasUnappliedChanges,
+    flashStats,
+  });
 
   const runHealthCheck = () => {
     const issues: string[] = [];
@@ -74,7 +84,7 @@ export const SettingsPage: React.FC = () => {
     if (ledCollisions.length > 0) issues.push(`${ledCollisions.length} LED collision(s)`);
     if (issues.length === 0) {
       notify(
-        `Health Check Passed: WebHID OK, IndexedDB OK, ${Object.keys(ledMapping).length}/87 keys mapped, 0 collisions, FlashGuard ${flashStats.writesLastHour}/${flashStats.maxWritesPerHour}.`,
+        `Health Check Passed: WebHID OK, IndexedDB OK, ${Object.keys(ledMapping).length}/87 keys mapped, 0 collisions, FlashGuard ${fgStatus.badge}.`,
         'success'
       );
     } else {
@@ -315,46 +325,63 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* FlashGuard Hardware Protection */}
+      {/* FlashGuard Hardware Communication Manager */}
       <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
-        <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-          <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          FlashGuard Hardware Safety
-        </h2>
-        <ToggleRow
-          label="Unlimited Writes (Disable 60/hr Cap)"
-          description="Removes hourly cap and cooldown on physical hardware writes (dedupe stays on)"
-          checked={preferences.flashGuardBypass}
-          onChange={(v) => updatePreferences({ flashGuardBypass: v })}
-        />
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            FlashGuard Communication Manager
+          </h2>
+          <span
+            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+              fgStatus.tone === 'rose'
+                ? 'bg-rose-500/15 text-rose-300'
+                : fgStatus.tone === 'amber'
+                ? 'bg-amber-500/15 text-amber-300'
+                : fgStatus.tone === 'accent'
+                ? 'bg-accent/15 text-accent'
+                : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {fgStatus.badge}
+          </span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-slate-400">
+          Edits and previews stay 100% local. Apply batches updates, skips unchanged 6-bit states, coalesces rapid clicks ({flashStats.minIntervalSec.toFixed(1)}s cooldown), and protects persistent MCU flash ({flashStats.maxWritesPerHour}/hr rolling cap).
+        </p>
         <div className="grid grid-cols-3 gap-2.5 text-center">
           <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
-            <div className="text-[11px] text-slate-400">Rolling Writes</div>
-            <div className="mt-1 font-mono text-base font-bold text-white">
+            <div className="text-[11px] text-slate-400">Link State</div>
+            <div className="mt-1 font-mono text-sm font-bold text-emerald-400">
+              {fgStatus.badge}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
+            <div className="text-[11px] text-slate-400">Writes Saved</div>
+            <div className="mt-1 font-mono text-sm font-bold text-white">
+              {flashStats.dedupedCount + flashStats.coalescedCount}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
+            <div className="text-[11px] text-slate-400">1h Flash Guard</div>
+            <div className="mt-1 font-mono text-sm font-bold text-slate-200">
               {flashStats.writesLastHour}/{flashStats.maxWritesPerHour}
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
-            <div className="text-[11px] text-slate-400">Min Cooldown</div>
-            <div className="mt-1 font-mono text-base font-bold text-white">
-              {flashStats.minIntervalSec.toFixed(1)}s
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
-            <div className="text-[11px] text-slate-400">Next Write</div>
-            <div className="mt-1 font-mono text-base font-bold text-emerald-400">
-              {flashStats.secondsUntilNextWrite > 0
-                ? `${flashStats.secondsUntilNextWrite.toFixed(1)}s`
-                : 'Ready'}
             </div>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={resetFlashDedupe} className="studio-btn text-xs">
-            Reset Dedupe Hash
-          </button>
-          <button type="button" onClick={resetFlashHistory} className="studio-btn text-xs">
-            Reset Write Counter
+          {connectionState === 'connected' && (
+            <button type="button" onClick={() => void refreshStatus()} className="studio-btn text-xs">
+              Sync Device Status (0x80)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={resetFlashDedupe}
+            className="studio-btn text-xs"
+            title="Clear cached state hash without affecting rolling safety limits"
+          >
+            Invalidate Cached State
           </button>
         </div>
       </div>

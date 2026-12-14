@@ -3,6 +3,7 @@ import {
   DEFAULT_PID,
   DEFAULT_VID,
   MODES,
+  VERIFIED_VOLATILE_COMMANDS,
   buildColorTablePacket,
   buildFeatureCmd,
   buildModeCmd,
@@ -10,9 +11,12 @@ import {
   decodeHelloReply,
   decodeStatusReport,
   hexToRgb8,
+  normalizeEffectStatePayload,
+  normalizePerKeyStatePayload,
   rgb8ToHex,
   rgb8ToRgb6,
 } from '../hardware/protocol';
+import { hashStatePayload } from '../hardware/writeManager';
 
 describe('Holtek 04D9:A1CD Protocol (Exact Python Parity)', () => {
   it('preserves verified USB VID and PID', () => {
@@ -92,5 +96,33 @@ describe('Holtek 04D9:A1CD Protocol (Exact Python Parity)', () => {
     expect(status.speed).toBe(4);
     expect(status.direction).toBe(1);
     expect(status.colorSlot).toBe(7);
+  });
+
+  it('normalizes equivalent 6-bit RGB states and keeps unverified commands non-volatile', () => {
+    expect(VERIFIED_VOLATILE_COMMANDS.size).toBe(0);
+
+    const pA = normalizeEffectStatePayload({
+      mode: MODES.swirl,
+      brightness: 63,
+      speed: 5,
+      direction: 0,
+      colorSlot: 7,
+      customRgb8: [0, 229, 255],
+      paletteRgb8: Array(7).fill([0, 229, 255]),
+    });
+    const pB = normalizeEffectStatePayload({
+      mode: MODES.swirl,
+      brightness: 63,
+      speed: 5,
+      direction: 1, // swirl forces direction=0
+      colorSlot: 7,
+      customRgb8: [255, 0, 0], // ignored when 7-slot palette is present
+      paletteRgb8: Array(7).fill([0, 229, 254]), // quantizes to same 6-bit RGB
+    });
+    expect(hashStatePayload(pA)).toBe(hashStatePayload(pB));
+
+    const pkA = normalizePerKeyStatePayload({ 5: [255, 0, 128], 10: [0, 0, 0] }, 63);
+    const pkB = normalizePerKeyStatePayload({ 5: [255, 0, 128] }, 63);
+    expect(hashStatePayload(pkA)).toBe(hashStatePayload(pkB));
   });
 });

@@ -115,7 +115,6 @@ export const EffectsLibraryPage: React.FC = () => {
         perKey: generatePerKeyDesign(item.design),
         activeThemeName: item.name,
       });
-      notify(`Staged Per-Key Static "${item.name}". Click Apply to write to keyboard.`, 'info');
       return;
     }
 
@@ -128,7 +127,6 @@ export const EffectsLibraryPage: React.FC = () => {
       palette: item.palette ? [...item.palette] : [...DEFAULT_PALETTE_HEX],
       activeThemeName: item.name,
     });
-    notify(`Staged Firmware-Native "${item.name}". Click Apply to write to keyboard.`, 'info');
   };
 
   const resetFilters = () => {

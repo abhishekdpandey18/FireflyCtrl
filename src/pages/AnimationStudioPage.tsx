@@ -228,7 +228,6 @@ export const AnimationStudioPage: React.FC = () => {
       perKey: { ...(activeFrame?.colors ?? {}) },
       activeThemeName: `${project.name} (Frame ${activeFrameIdx + 1})`,
     });
-    notify(`Staged Frame #${activeFrameIdx + 1} as Per-Key Static.`, 'info');
   };
 
   const exportAnimJson = () => {
@@ -552,7 +551,6 @@ export const AnimationStudioPage: React.FC = () => {
                     colorSlot: 'rainbow',
                     activeThemeName: `HW ${MODE_LABELS[m]}`,
                   });
-                  notify(`Staged hardware-native "${MODE_LABELS[m]}". Click Apply to run on GK-37.`, 'info');
                 }}
                 className={`rounded-lg border px-2 py-1.5 text-left text-[10px] font-semibold transition ${
                   staged.mode === m

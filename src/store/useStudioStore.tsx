@@ -12,9 +12,16 @@ import {
   ModeName,
   RGBTuple,
   hexToRgb8,
+  normalizeEffectStatePayload,
+  normalizePerKeyStatePayload,
 } from '../hardware/protocol';
 import { HidPacketRecord, SimulatedFireflyDevice } from '../hardware/simulatedDevice';
-import { FlashWriteManager, FlashWriteSnapshot, canonicalJson } from '../hardware/writeManager';
+import {
+  FlashWearLimitError,
+  FlashWriteManager,
+  FlashWriteSnapshot,
+  hashStatePayload,
+} from '../hardware/writeManager';
 import {
   DEFAULT_PREFERENCES,
   FireflyProfile,
@@ -99,12 +106,12 @@ interface StudioContextValue {
   undoCount: number;
   redoCount: number;
   revertStaged: () => void;
-  applyToKeyboard: (force?: boolean) => Promise<boolean>;
+  applyToKeyboard: (force?: boolean, stateOverride?: StagedLightingState) => Promise<boolean>;
+  applyProfile: (profile: FireflyProfile) => Promise<boolean>;
 
   // Flash Guard
   flashStats: FlashWriteSnapshot;
   resetFlashDedupe: () => void;
-  resetFlashHistory: () => void;
 
   // LED Mapping & Calibration
   ledMapping: Record<string, number>;
@@ -183,6 +190,76 @@ function cloneStaged(s: StagedLightingState): StagedLightingState {
   return { ...s, palette: [...s.palette], perKey: { ...s.perKey } };
 }
 
+function profileToStaged(
+  profile: FireflyProfile,
+  fallbackPerKey: Record<string, string>
+): StagedLightingState {
+  return {
+    mode: profile.type === 'per_key' ? 'per_key' : profile.mode,
+    brightness: profile.brightness,
+    speed: profile.speed,
+    direction: profile.direction,
+    colorSlot: profile.colorSlot,
+    customHex: profile.customHex,
+    palette: profile.palette.length === 7 ? [...profile.palette] : [...DEFAULT_PALETTE_HEX],
+    perKey: Object.keys(profile.perKey).length > 0 ? { ...profile.perKey } : { ...fallbackPerKey },
+    activeThemeName: profile.name,
+  };
+}
+
+function computeStagedHardwareHash(
+  state: StagedLightingState,
+  ledMap: Record<string, number>
+): string {
+  if (state.mode === 'per_key') {
+    const calibratedRgb: Record<number, RGBTuple> = {};
+    for (const [keyId, hex] of Object.entries(state.perKey)) {
+      const idx = ledMap[keyId];
+      if (typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < 128) {
+        try {
+          calibratedRgb[idx] = hexToRgb8(hex);
+        } catch {
+          // ignore malformed hex during local edits
+        }
+      }
+    }
+    return hashStatePayload(normalizePerKeyStatePayload(calibratedRgb, state.brightness));
+  }
+
+  const slotIndex =
+    state.colorSlot === 'rainbow'
+      ? 7
+      : state.colorSlot === 'custom'
+      ? 6
+      : ['red', 'green', 'yellow', 'blue', 'cyan', 'magenta'].indexOf(state.colorSlot);
+
+  const paletteRgb8 = state.palette.map((hx) => {
+    try {
+      return hexToRgb8(hx);
+    } catch {
+      return [0, 0, 0] as RGBTuple;
+    }
+  });
+  let customRgb8: RGBTuple = [0, 229, 255];
+  try {
+    customRgb8 = hexToRgb8(state.customHex);
+  } catch {
+    // ignore malformed hex during local edits
+  }
+
+  return hashStatePayload(
+    normalizeEffectStatePayload({
+      mode: MODES[state.mode],
+      brightness: state.brightness,
+      speed: state.speed,
+      direction: state.direction,
+      colorSlot: slotIndex >= 0 ? slotIndex : 6,
+      customRgb8,
+      paletteRgb8,
+    })
+  );
+}
+
 export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [nav, setNav] = useState<NavSection>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -235,11 +312,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const writeManagerRef = useRef<FlashWriteManager | null>(null);
   const controllerRef = useRef<FireflyController | null>(null);
   const ledManagerRef = useRef<LedMappingManager | null>(null);
+  const activeApplyCountRef = useRef(0);
 
   if (!writeManagerRef.current) {
     writeManagerRef.current = new FlashWriteManager({
-      minIntervalSec: 2.0,
-      maxWritesPerHour: 60,
+      minIntervalSec: 1.5,
+      maxWritesPerHour: 240,
       persistence: {
         load: () => fireflyDb.getFlashHistory(),
         save: (data) => fireflyDb.saveFlashHistory(data),
@@ -282,6 +360,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const mgr = ledManagerRef.current!;
     setLedMapping(mgr.getAll());
     setLedCollisions(mgr.findCollisions());
+    setVerifiedLedKeys(mgr.getVerifiedKeys());
+    setBlankLedIndices(mgr.getBlankIndices());
+    setCalibrationStats(mgr.getStats());
   }, []);
 
   const hydrateAll = useCallback(async () => {
@@ -355,18 +436,27 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (alive) setFlashStats(snap);
     });
 
-    const cooldownTicker = setInterval(() => {
-      if (alive) setFlashStats(wm.getSnapshot());
-    }, 350);
-
     void hydrateAll().catch((err) => console.warn('IndexedDB hydration warning:', err));
 
     return () => {
       alive = false;
       unsub();
-      clearInterval(cooldownTicker);
     };
   }, [hydrateAll]);
+
+  const needsFlashTicker =
+    flashStats.secondsUntilNextWrite > 0 ||
+    flashStats.phase === 'queued' ||
+    flashStats.phase === 'rate_limited';
+
+  useEffect(() => {
+    if (!needsFlashTicker) return;
+    const wm = writeManagerRef.current!;
+    const ticker = setInterval(() => {
+      setFlashStats(wm.getSnapshot());
+    }, 150);
+    return () => clearInterval(ticker);
+  }, [needsFlashTicker]);
 
   const syncPacketLog = useCallback(() => {
     if (controllerRef.current) {
@@ -388,12 +478,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ctrl.useWebHid(() => {
         setConnectionState('disconnected');
         setDeviceStatus(null);
+        setApplied(null);
         notify('Keyboard disconnected from USB.', 'warning');
       });
       setIsSimulated(false);
       const status = await ctrl.connect();
       setDeviceStatus(status);
       setConnectionState('connected');
+      if (!writeManagerRef.current!.lastStateHash) setApplied(null);
       syncPacketLog();
       notify(`Connected to GK-37 (FW ${status.firmwareVersion ?? 'Unknown'})`, 'success');
     } catch (err) {
@@ -412,11 +504,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await ctrl.disconnect();
       ctrl.useSimulator(new SimulatedFireflyDevice());
       setIsSimulated(true);
+      setApplied(null);
       const status = await ctrl.connect();
       setDeviceStatus(status);
       setConnectionState('connected');
       syncPacketLog();
-      notify('Connected to Simulated CB-GK-37 (Safe Dry-Run Mode).', 'success');
+      notify('Connected to Simulated CB-GK-37 (Dry-Run Mode).', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Simulator error.';
       setConnectionError(msg);
@@ -437,6 +530,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setDeviceStatus(status);
       setConnectionState('connected');
+      setIsSimulated(ctrl.isSimulated());
+      if (!ctrl.isSimulated() && !writeManagerRef.current!.lastStateHash) setApplied(null);
       syncPacketLog();
       notify('Reconnected to Cosmic Byte Firefly GK-37.', 'success');
     } catch (err) {
@@ -453,6 +548,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setConnectionState('disconnected');
     setDeviceStatus(null);
     setConnectionError(null);
+    setApplied(null);
     notify('Disconnected keyboard.', 'info');
   }, [notify]);
 
@@ -462,8 +558,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const status = await ctrl.probe();
       setDeviceStatus(status);
+      if (!ctrl.isSimulated() && !writeManagerRef.current!.lastStateHash) {
+        setApplied(null);
+      }
       syncPacketLog();
-      notify('Device firmware & status refreshed (zero flash writes).', 'info');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to probe device.';
       notify(msg, 'error');
@@ -479,12 +577,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
       try {
-        await ctrl.uploadPerKey({ [ledIndex]: rgb }, 63, true, true);
+        const res = await ctrl.uploadPerKey({ [ledIndex]: rgb }, 63, false);
         syncPacketLog();
         setFlashStats(writeManagerRef.current!.getSnapshot());
-        return true;
+        return res.written || res.skippedReason === 'unchanged' || res.skippedReason === 'coalesced';
       } catch (err) {
-        notify(err instanceof Error ? err.message : 'LED pulse blocked by FlashGuard.', 'warning');
+        if (err instanceof FlashWearLimitError) {
+          notify(err.message, 'warning');
+        } else {
+          notify(err instanceof Error ? err.message : 'LED pulse failed.', 'warning');
+        }
         return false;
       }
     },
@@ -533,13 +635,25 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [applied, notify, updateStaged]);
 
+  const stagedHardwareHash = useMemo(
+    () => computeStagedHardwareHash(staged, ledMapping),
+    [staged, ledMapping]
+  );
+
+  const appliedHardwareHash = useMemo(() => {
+    if (!isSimulated && flashStats.lastStateHash) {
+      return flashStats.lastStateHash;
+    }
+    return applied ? computeStagedHardwareHash(applied, ledMapping) : null;
+  }, [isSimulated, flashStats.lastStateHash, applied, ledMapping]);
+
   const hasUnappliedChanges = useMemo(() => {
-    if (!applied) return true;
-    return canonicalJson(staged) !== canonicalJson(applied);
-  }, [staged, applied]);
+    if (!appliedHardwareHash) return true;
+    return stagedHardwareHash !== appliedHardwareHash;
+  }, [stagedHardwareHash, appliedHardwareHash]);
 
   const applyToKeyboard = useCallback(
-    async (force = false): Promise<boolean> => {
+    async (force = false, stateOverride?: StagedLightingState): Promise<boolean> => {
       const ctrl = controllerRef.current!;
       if (!ctrl.isConnected()) {
         notify('Connect your GK-37 (or Simulator) before applying changes.', 'warning');
@@ -547,11 +661,14 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
 
+      const target = stateOverride ?? staged;
+      activeApplyCountRef.current += 1;
       setIsApplying(true);
+
       try {
-        if (staged.mode === 'per_key') {
+        if (target.mode === 'per_key') {
           const { ledHexMap, uncalibratedKeys } = ledManagerRef.current!.mapKeyColorsToLeds(
-            staged.perKey
+            target.perKey
           );
           const calibratedRgb: Record<number, RGBTuple> = {};
           for (const [ledIdx, hex] of Object.entries(ledHexMap)) {
@@ -560,88 +677,87 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (Object.keys(calibratedRgb).length === 0) {
             notify(
-              'Per-key upload blocked: 0 keys calibrated. Open the Guided LED Calibration Wizard first.',
+              'Per-key upload requires calibrated keys. Open Guided LED Calibration first.',
               'warning'
             );
             setCalibrationModalOpen(true);
             return false;
           }
 
-          const res = await ctrl.uploadPerKey(calibratedRgb, staged.brightness, force, preferences.flashGuardBypass);
+          const res = await ctrl.uploadPerKey(calibratedRgb, target.brightness, force);
           syncPacketLog();
-          if (!res.written) {
-            notify('No changes to write — keyboard already matches this per-key state.', 'info');
+          if (res.skippedReason === 'coalesced' || res.skippedReason === 'cancelled') {
             return false;
           }
-          setApplied(cloneStaged(staged));
+          setApplied(cloneStaged(target));
+          if (!res.written) {
+            return false;
+          }
           setLastSyncAt(Date.now());
           const extra =
             uncalibratedKeys.length > 0
-              ? ` (${uncalibratedKeys.length} uncalibrated keys skipped safely)`
+              ? ` (${uncalibratedKeys.length} uncalibrated skipped)`
               : '';
           notify(
-            `Applied Per-Key layout (${Object.keys(calibratedRgb).length} LEDs)${extra}.`,
+            `Applied "${target.activeThemeName}" (${Object.keys(calibratedRgb).length} LEDs)${extra}.`,
             'success'
           );
           return true;
         }
 
-        const paletteRgb8 = staged.palette.map((hx) => hexToRgb8(hx));
-        const customRgb8 = hexToRgb8(staged.customHex);
+        const paletteRgb8 = target.palette.map((hx) => hexToRgb8(hx));
+        const customRgb8 = hexToRgb8(target.customHex);
         const slotIndex =
-          staged.colorSlot === 'rainbow'
+          target.colorSlot === 'rainbow'
             ? 7
-            : staged.colorSlot === 'custom'
+            : target.colorSlot === 'custom'
             ? 6
-            : ['red', 'green', 'yellow', 'blue', 'cyan', 'magenta'].indexOf(staged.colorSlot);
+            : ['red', 'green', 'yellow', 'blue', 'cyan', 'magenta'].indexOf(target.colorSlot);
 
         const res = await ctrl.setEffect({
-          mode: MODES[staged.mode],
-          brightness: staged.brightness,
-          speed: staged.speed,
-          direction: staged.direction,
+          mode: MODES[target.mode],
+          brightness: target.brightness,
+          speed: target.speed,
+          direction: target.direction,
           colorSlot: slotIndex >= 0 ? slotIndex : 6,
           customRgb8,
           paletteRgb8,
           force,
-          bypassLimits: preferences.flashGuardBypass,
         });
 
         syncPacketLog();
+        if (res.skippedReason === 'coalesced' || res.skippedReason === 'cancelled') {
+          return false;
+        }
+        setApplied(cloneStaged(target));
         if (!res.written) {
-          notify('State deduplicated — keyboard already has this exact configuration.', 'info');
-          setApplied(cloneStaged(staged));
           return false;
         }
 
-        setApplied(cloneStaged(staged));
         setLastSyncAt(Date.now());
         notify(
-          `Applied ${staged.mode.replace('_', ' ')} to ${ctrl.isSimulated() ? 'Simulated GK-37' : 'GK-37 Hardware'}.`,
+          `Applied "${target.activeThemeName}" to ${ctrl.isSimulated() ? 'Simulated GK-37' : 'GK-37'}.`,
           'success'
         );
         return true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'HID write failed.';
-        notify(msg, 'error');
+        notify(msg, err instanceof FlashWearLimitError ? 'warning' : 'error');
         return false;
       } finally {
-        setIsApplying(false);
+        activeApplyCountRef.current = Math.max(0, activeApplyCountRef.current - 1);
+        setIsApplying(activeApplyCountRef.current > 0);
         setFlashStats(writeManagerRef.current!.getSnapshot());
       }
     },
     [staged, notify, syncPacketLog]
   );
 
-  const resetFlashHistory = useCallback(() => {
-    writeManagerRef.current?.resetHistory();
-    setFlashStats(writeManagerRef.current!.getSnapshot());
-    notify('FlashGuard write counter reset to 0/60.', 'info');
-  }, [notify]);
-
   const resetFlashDedupe = useCallback(() => {
     writeManagerRef.current?.resetDedupe();
-    notify('Flash deduplication hash reset.', 'info');
+    setApplied(null);
+    setFlashStats(writeManagerRef.current!.getSnapshot());
+    notify('Cleared cached hardware state.', 'info');
   }, [notify]);
 
   // LED Mapping operations
@@ -825,21 +941,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Profiles
   const loadProfileToStage = useCallback(
     (profile: FireflyProfile) => {
-      updateStaged({
-        mode: profile.type === 'per_key' ? 'per_key' : profile.mode,
-        brightness: profile.brightness,
-        speed: profile.speed,
-        direction: profile.direction,
-        colorSlot: profile.colorSlot,
-        customHex: profile.customHex,
-        palette: profile.palette.length === 7 ? [...profile.palette] : [...DEFAULT_PALETTE_HEX],
-        perKey: Object.keys(profile.perKey).length > 0 ? { ...profile.perKey } : staged.perKey,
-        activeThemeName: profile.name,
-      });
+      updateStaged(profileToStaged(profile, staged.perKey));
       updatePreferences({ activeProfileId: profile.id });
-      notify(`Staged profile "${profile.name}". Click Apply to send to keyboard.`, 'info');
     },
-    [notify, staged.perKey, updatePreferences, updateStaged]
+    [staged.perKey, updatePreferences, updateStaged]
+  );
+
+  const applyProfile = useCallback(
+    async (profile: FireflyProfile): Promise<boolean> => {
+      const target = profileToStaged(profile, staged.perKey);
+      updateStaged(target);
+      updatePreferences({ activeProfileId: profile.id });
+      return applyToKeyboard(false, target);
+    },
+    [applyToKeyboard, staged.perKey, updatePreferences, updateStaged]
   );
 
   const saveCurrentAsProfile = useCallback(
@@ -994,9 +1109,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     redoCount: redoStack.length,
     revertStaged,
     applyToKeyboard,
+    applyProfile,
     flashStats,
     resetFlashDedupe,
-    resetFlashHistory,
     ledMapping,
 
     ledCollisions,

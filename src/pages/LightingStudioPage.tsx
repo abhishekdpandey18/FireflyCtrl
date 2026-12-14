@@ -41,7 +41,6 @@ export const LightingStudioPage: React.FC = () => {
     ledMapping,
     pushRecentColor,
     toggleFavoriteColor,
-    notify,
   } = useStudio();
 
   const [activeSlot, setActiveSlot] = useState<number>(6);
@@ -78,7 +77,6 @@ export const LightingStudioPage: React.FC = () => {
       });
       pushRecentColor(activeColor);
       updateStaged({ mode: 'per_key', perKey: nextPerKey });
-      notify(`Painted ${selectedKeys.size} selected keys with ${activeColor}.`, 'info');
     } else {
       pushRecentColor(activeColor);
       const nextPal = [...staged.palette];
@@ -218,7 +216,7 @@ export const LightingStudioPage: React.FC = () => {
               onClick={applyColorToSelectedOrAll}
               className="studio-btn-accent justify-center py-1.5 text-[11px]"
             >
-              {selectedKeys.size > 0 ? `Paint ${selectedKeys.size} Keys` : 'Apply to Whole Board'}
+              {selectedKeys.size > 0 ? `Paint ${selectedKeys.size} Keys` : 'Stage Solid Colour'}
             </button>
           </div>
         </div>
@@ -321,7 +319,6 @@ export const LightingStudioPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   updateStaged({ palette: harmonyPalette, activeThemeName: `Harmony (${harmonyKind})` });
-                  notify('Pushed harmony colours to 7-slot hardware palette.', 'info');
                 }}
                 className="rounded-lg bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent hover:text-obsidian-950"
               >
@@ -369,7 +366,7 @@ export const LightingStudioPage: React.FC = () => {
                 onClick={() => applyGradient()}
                 className="rounded-lg bg-accent px-2.5 py-1 text-[10px] font-bold text-obsidian-950"
               >
-                Apply Gradient
+                Stage Gradient
               </button>
             </div>
 
