@@ -29,6 +29,7 @@ export const ProfilesPage: React.FC = () => {
     profiles,
     activeProfileId,
     loadProfileToStage,
+    applyToKeyboard,
     saveCurrentAsProfile,
     renameProfile,
     duplicateProfile,
@@ -43,6 +44,7 @@ export const ProfilesPage: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('favorites');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'favorite' | 'per_key' | 'effect'>('all');
   const [isDragging, setIsDragging] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -51,6 +53,9 @@ export const ProfilesPage: React.FC = () => {
   const visibleProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = profiles.filter((p) => {
+      if (typeFilter === 'favorite' && !p.favorite) return false;
+      if (typeFilter === 'per_key' && p.mode !== 'per_key') return false;
+      if (typeFilter === 'effect' && p.mode === 'per_key') return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -67,7 +72,7 @@ export const ProfilesPage: React.FC = () => {
       }
       return b.updatedAt - a.updatedAt;
     });
-  }, [profiles, searchQuery, sortMode]);
+  }, [profiles, searchQuery, sortMode, typeFilter]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,7 +139,7 @@ export const ProfilesPage: React.FC = () => {
 
   return (
     <div
-      className="space-y-5"
+      className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -143,7 +148,7 @@ export const ProfilesPage: React.FC = () => {
       onDrop={(e) => void handleDrop(e)}
     >
       {/* Create & Import Bar */}
-      <div className="studio-panel space-y-3 p-4">
+      <div className="studio-panel flex-shrink-0 space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <form onSubmit={(e) => void handleCreate(e)} className="flex flex-1 flex-wrap items-center gap-2">
             <input
@@ -197,7 +202,30 @@ export const ProfilesPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex gap-1">
+              {(
+                [
+                  ['all', 'All'],
+                  ['favorite', '★ Fav'],
+                  ['per_key', 'Per-Key'],
+                  ['effect', 'HW FX'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTypeFilter(id)}
+                  className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                    typeFilter === id
+                      ? 'bg-accent text-obsidian-950'
+                      : 'bg-obsidian-950 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
             <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
             <select
               value={sortMode}
@@ -215,21 +243,12 @@ export const ProfilesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Drag & Drop Import Banner */}
-      <div
-        className={`flex items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-3 text-xs transition ${
-          isDragging
-            ? 'border-accent bg-accent/10 text-accent'
-            : 'border-slate-800 bg-obsidian-900/40 text-slate-400'
-        }`}
-      >
-        <FolderUp className="h-4 w-4" />
-        <span>
-          {isDragging
-            ? 'Drop your .firefly.json profile or workspace backup to import'
-            : 'Tip: Drag & drop any .firefly.json profile or full workspace backup anywhere on this page.'}
-        </span>
-      </div>
+      {isDragging && (
+        <div className="flex flex-shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed border-accent bg-accent/10 px-4 py-2 text-xs text-accent">
+          <FolderUp className="h-4 w-4" />
+          <span>Drop JSON profile or backup to import</span>
+        </div>
+      )}
 
       {/* Profiles Grid */}
       {visibleProfiles.length === 0 ? (
@@ -237,7 +256,7 @@ export const ProfilesPage: React.FC = () => {
           No profiles match &ldquo;{searchQuery}&rdquo;.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 xl:grid-cols-3 content-start">
           {visibleProfiles.map((prof) => {
             const isActive = prof.id === activeProfileId;
             const isRenaming = renamingId === prof.id;

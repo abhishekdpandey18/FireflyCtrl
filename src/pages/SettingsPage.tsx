@@ -17,8 +17,9 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { ACCENT_PRESETS } from '../effects/presets';
-import { isWebHidSupported } from '../hardware/webHidTransport';
+import { isSecureContextForWebHid, isWebHidSupported } from '../hardware/webHidTransport';
 import { FullWorkspaceBackup } from '../storage/db';
+import { APP_FULL_TITLE, APP_VERSION } from '../version';
 
 const ToggleRow: React.FC<{
   label: string;
@@ -26,7 +27,7 @@ const ToggleRow: React.FC<{
   checked: boolean;
   onChange: (next: boolean) => void;
 }> = ({ label, description, checked, onChange }) => (
-  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-obsidian-950 p-3 hover:border-slate-700">
+  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-obsidian-950 p-2 hover:border-slate-700">
     <div>
       <div className="text-xs font-semibold text-slate-200">{label}</div>
       <div className="text-[11px] text-slate-400">{description}</div>
@@ -61,7 +62,43 @@ export const SettingsPage: React.FC = () => {
   const ledImportRef = useRef<HTMLInputElement | null>(null);
   const backupImportRef = useRef<HTMLInputElement | null>(null);
   const webHidOk = isWebHidSupported();
+  const secureOk = isSecureContextForWebHid();
   const indexedDbOk = typeof indexedDB !== 'undefined';
+
+  const runHealthCheck = () => {
+    const issues: string[] = [];
+    if (!secureOk) issues.push('Not HTTPS/localhost');
+    if (!webHidOk) issues.push('WebHID unsupported');
+    if (!indexedDbOk) issues.push('IndexedDB unavailable');
+    if (ledCollisions.length > 0) issues.push(`${ledCollisions.length} LED collision(s)`);
+    if (issues.length === 0) {
+      notify(
+        `Health Check Passed: WebHID OK, IndexedDB OK, ${Object.keys(ledMapping).length}/87 keys mapped, 0 collisions, FlashGuard ${flashStats.writesLastHour}/${flashStats.maxWritesPerHour}.`,
+        'success'
+      );
+    } else {
+      notify(`Health Check found: ${issues.join(' • ')}`, 'warning');
+    }
+  };
+
+  const copyDiagnostics = async () => {
+    const diag = {
+      app: APP_FULL_TITLE, version: APP_VERSION,
+      webHidSupported: webHidOk,
+      secureContext: secureOk,
+      indexedDbActive: indexedDbOk,
+      calibratedKeys: Object.keys(ledMapping).length,
+      ledCollisions: ledCollisions.length,
+      flashWritesLastHour: flashStats.writesLastHour,
+      userAgent: navigator.userAgent,
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(diag, null, 2));
+      notify('Copied anonymous system diagnostics JSON to clipboard.', 'success');
+    } catch {
+      notify('Clipboard access blocked by browser.', 'error');
+    }
+  };
 
   const exportLedMap = () => {
     const json = JSON.stringify({ version: 1, calibrated: ledMapping }, null, 2);
@@ -121,15 +158,15 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    <div className="grid h-full min-h-0 grid-cols-1 gap-2.5 overflow-y-auto lg:grid-cols-3 lg:overflow-hidden">
       {/* Studio Accent Theme */}
-      <div className="studio-panel space-y-4 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
         <h2 className="flex items-center gap-2 text-sm font-bold text-white">
           <Palette className="h-4 w-4 text-accent" />
           Studio Accent Colour
         </h2>
         <p className="text-xs text-slate-400">
-          Updates accent highlights, focus rings, and glowing controls across FireflyCtrl Web and saves to IndexedDB.
+          Accent colour saved locally.
         </p>
         <div className="flex flex-wrap gap-2">
           {Object.entries(ACCENT_PRESETS).map(([name, hex]) => (
@@ -161,13 +198,13 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Interface, Accessibility & Onboarding */}
-      <div className="studio-panel space-y-3 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2 overflow-y-auto p-3.5">
         <h2 className="flex items-center gap-2 text-sm font-bold text-white">
           <Sliders className="h-4 w-4 text-accent" />
           Interface & Accessibility
         </h2>
 
-        <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+        <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-2">
           <div>
             <div className="text-xs font-semibold text-slate-200">Layout Density</div>
             <div className="text-[11px] text-slate-400">Adjust spacing across studio panels</div>
@@ -234,13 +271,13 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Browser Compatibility */}
-      <div className="studio-panel space-y-4 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
         <h2 className="flex items-center gap-2 text-sm font-bold text-white">
           <Cpu className="h-4 w-4 text-accent" />
           Browser Compatibility & Runtime
         </h2>
         <div className="space-y-2.5 text-xs">
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <span className="text-slate-300">WebHID API (navigator.hid)</span>
             {webHidOk ? (
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
@@ -252,7 +289,7 @@ export const SettingsPage: React.FC = () => {
               </span>
             )}
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <span className="text-slate-300">IndexedDB Local Persistence</span>
             {indexedDbOk ? (
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
@@ -262,36 +299,44 @@ export const SettingsPage: React.FC = () => {
               <span className="font-semibold text-rose-400">Unavailable</span>
             )}
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-3">
-            <span className="text-slate-300">Target Hardware Protocol</span>
-            <span className="font-mono text-slate-200">Holtek 04D9:A1CD (FW 0x0401)</span>
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-obsidian-950 p-2">
+            <span className="text-slate-300">Studio Version & Target Protocol</span>
+            <span className="font-mono text-slate-200">v{APP_VERSION} • Holtek 04D9:A1CD (FW 0x0401)</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" onClick={runHealthCheck} className="studio-btn px-2.5 py-1 text-[11px]">
+              Run Health Check
+            </button>
+            <button type="button" onClick={() => void copyDiagnostics()} className="studio-btn px-2.5 py-1 text-[11px]">
+              Copy Diagnostics
+            </button>
           </div>
         </div>
       </div>
 
       {/* FlashGuard Hardware Protection */}
-      <div className="studio-panel space-y-4 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
         <h2 className="flex items-center gap-2 text-sm font-bold text-white">
           <ShieldCheck className="h-4 w-4 text-emerald-400" />
           FlashGuard Hardware Safety
         </h2>
         <p className="text-xs leading-relaxed text-slate-400">
-          Enforces a 2.0-second cooldown between writes, caps rolling writes at 60/hour, deduplicates identical state payloads, and guarantees zero USB writes during local preview or animation playback.
+          2.0s write cooldown • 60 writes/hr cap • state-hash dedupe.
         </p>
         <div className="grid grid-cols-3 gap-2.5 text-center">
-          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <div className="text-[11px] text-slate-400">Rolling Writes</div>
             <div className="mt-1 font-mono text-base font-bold text-white">
               {flashStats.writesLastHour}/{flashStats.maxWritesPerHour}
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <div className="text-[11px] text-slate-400">Min Cooldown</div>
             <div className="mt-1 font-mono text-base font-bold text-white">
               {flashStats.minIntervalSec.toFixed(1)}s
             </div>
           </div>
-          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-3">
+          <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <div className="text-[11px] text-slate-400">Next Write</div>
             <div className="mt-1 font-mono text-base font-bold text-emerald-400">
               {flashStats.secondsUntilNextWrite > 0
@@ -306,7 +351,7 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* LED Mapping Management */}
-      <div className="studio-panel space-y-4 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white">
             LED Calibration ({Object.keys(ledMapping).length} / 87)
@@ -318,7 +363,7 @@ export const SettingsPage: React.FC = () => {
           )}
         </div>
         <p className="text-xs text-slate-400">
-          Use the Guided Calibration Wizard to map physical LED indices via keypress sweep, key-by-key walk, or opt-in template. Export/import is compatible with FireflyCtrl desktop `led_mapping.json`.
+          Compatible with FireflyCtrl desktop led_mapping.json.
         </p>
         <div className="flex flex-wrap gap-2">
           <button
@@ -356,13 +401,13 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Full Workspace Backup & Factory Reset */}
-      <div className="studio-panel space-y-4 p-5">
+      <div className="studio-panel flex min-h-0 flex-col justify-between space-y-2.5 overflow-y-auto p-3.5">
         <h2 className="flex items-center gap-2 text-sm font-bold text-white">
           <Archive className="h-4 w-4 text-accent" />
           Full Workspace Backup & Reset
         </h2>
         <p className="text-xs text-slate-400">
-          Back up or migrate all saved profiles, animation projects, LED calibrations, and studio preferences into a single portable JSON file.
+          Export or restore all profiles, animations, LED maps, and settings.
         </p>
         <div className="flex flex-wrap gap-2">
           <button

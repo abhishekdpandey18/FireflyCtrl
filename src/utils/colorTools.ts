@@ -330,3 +330,99 @@ export async function exportSvgToPng(svgElement: SVGSVGElement, filename = 'fire
     img.src = url;
   });
 }
+
+
+/** Safely normalize any user-pasted HEX string (#RGB, RRGGBB, #RRGGBB) with fallback. */
+export function sanitizeHex(raw: string, fallback = '#00E5FF'): string {
+  const cleaned = raw.trim().replace(/^#/, '').toUpperCase();
+  if (/^[0-9A-F]{6}$/.test(cleaned)) return `#${cleaned}`;
+  if (/^[0-9A-F]{3}$/.test(cleaned)) {
+    return `#${cleaned[0]}${cleaned[0]}${cleaned[1]}${cleaned[1]}${cleaned[2]}${cleaned[2]}`;
+  }
+  return fallback;
+}
+
+/** Return '#07090F' or '#FFFFFF' for maximum legibility over a given swatch HEX. */
+export function getContrastTextColor(hex: string): '#07090F' | '#FFFFFF' {
+  try {
+    const [r, g, b] = hexToRgb8(sanitizeHex(hex));
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum > 0.6 ? '#07090F' : '#FFFFFF';
+  } catch {
+    return '#FFFFFF';
+  }
+}
+
+/** Color temperature presets for clean desk/productivity lighting. */
+export const COLOR_TEMP_PRESETS: Array<{ label: string; kelvin: string; hex: string }> = [
+  { label: 'Warm', kelvin: '2700K', hex: '#FFB35C' },
+  { label: 'Soft', kelvin: '4000K', hex: '#FFD9A8' },
+  { label: 'Daylight', kelvin: '5500K', hex: '#FFF5E8' },
+  { label: 'Cool', kelvin: '6500K', hex: '#DCEEFF' },
+];
+
+/** Generate a cohesive, visually pleasing random 7-slot palette (never muddy noise). */
+export function generateSmartRandomPalette(): { baseHex: string; harmony: HarmonyKind; palette: string[] } {
+  const hue = Math.floor(Math.random() * 360);
+  const baseHex = rgb8ToHex(...hslToRgb(hue, 0.85, 0.54));
+  const kinds: HarmonyKind[] = ['analogous', 'triadic', 'split_complementary', 'complementary'];
+  const harmony = kinds[Math.floor(Math.random() * kinds.length)];
+  return { baseHex, harmony, palette: generateHarmonyPalette(baseHex, harmony) };
+}
+
+/** Preview exact 6-bit Holtek RGB quantization (0..63 per channel). */
+export function rgb8To6BitPreview(hex: string): { r8: number; g8: number; b8: number; r6: number; g6: number; b6: number } {
+  const [r8, g8, b8] = hexToRgb8(sanitizeHex(hex));
+  return {
+    r8,
+    g8,
+    b8,
+    r6: Math.round((r8 / 255) * 63),
+    g6: Math.round((g8 / 255) * 63),
+    b6: Math.round((b8 / 255) * 63),
+  };
+}
+
+/** Fill only unpainted / dark keys without overwriting existing custom accent keys. */
+export function fillUnpaintedKeys(perKey: Record<string, string>, fillHex: string): Record<string, string> {
+  const next = { ...perKey };
+  const safe = sanitizeHex(fillHex);
+  for (const k of GK37_KEYS) {
+    const cur = (next[k.keyId] ?? '').toUpperCase();
+    if (!cur || cur === '#000000' || cur === '#141926' || cur === '#182032') {
+      next[k.keyId] = safe;
+    }
+  }
+  return next;
+}
+
+
+/** Rotate the hue of all painted keys in a per-key map by deltaDeg (-180..180). */
+export function shiftPerKeyHue(perKey: Record<string, string>, deltaDeg: number): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, hex] of Object.entries(perKey)) {
+    try {
+      const [r, g, b] = hexToRgb8(sanitizeHex(hex));
+      const [h, s, l] = rgbToHsl(r, g, b);
+      out[k] = rgb8ToHex(...hslToRgb(h + deltaDeg, s, l));
+    } catch {
+      out[k] = hex;
+    }
+  }
+  return out;
+}
+
+/** Adjust saturation of all painted keys in a per-key map (factor e.g. 0.75 or 1.25). */
+export function adjustPerKeySaturation(perKey: Record<string, string>, factor: number): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, hex] of Object.entries(perKey)) {
+    try {
+      const [r, g, b] = hexToRgb8(sanitizeHex(hex));
+      const [h, s, l] = rgbToHsl(r, g, b);
+      out[k] = rgb8ToHex(...hslToRgb(h, Math.max(0, Math.min(1, s * factor)), l));
+    } catch {
+      out[k] = hex;
+    }
+  }
+  return out;
+}

@@ -181,7 +181,7 @@ export const CommandPalette: React.FC = () => {
               <span className="flex items-center gap-1">
                 <Command className="h-3 w-3" /> Quick Command Palette
               </span>
-              <span>Tip: Press Ctrl+K anytime</span>
+              <span>Ctrl+K</span>
             </div>
           </motion.div>
         </motion.div>

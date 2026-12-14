@@ -3,7 +3,7 @@
  * Uses exact GK-37 physical coordinates from keyboard/layout.ts.
  */
 
-import { hexToRgb8, rgb8ToHex } from '../hardware/protocol';
+import { ModeName, hexToRgb8, rgb8ToHex } from '../hardware/protocol';
 import { BOARD_HEIGHT_U, BOARD_WIDTH_U, GK37_KEYS, KeyDef } from '../keyboard/layout';
 
 export type EasingCurve = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';
@@ -321,6 +321,41 @@ export const ANIMATION_PRESET_PALETTES: Record<string, string[]> = {
   'Breathing Gradient': ['#00E5FF', '#7C4DFF', '#FF007F'],
   Heartbeat: ['#1A050A', '#B71C1C', '#FF1744', '#FF8A80'],
   Sunset: ['#2B1055', '#9D174D', '#F97316', '#FACC15', '#2B1055'],
+  'Scanner (KITT)': ['#120205', '#450A0A', '#DC2626', '#FF1744', '#FFFFFF'],
+  'Meteor Shower': ['#050B18', '#0C4A6E', '#00E5FF', '#E0F7FA', '#FFFFFF'],
+  'Audio Equalizer': ['#0B1020', '#22C55E', '#FACC15', '#F97316', '#FF1744'],
+  'Radar Sweep': ['#02140B', '#065F46', '#10B981', '#34D399', '#A7F3D0'],
+  'Lava Lamp': ['#1C0508', '#7F1D1D', '#EA580C', '#FACC15', '#FEF08A'],
+  'Synthwave Grid': ['#1A0533', '#6D28D9', '#EC4899', '#00E5FF', '#FCE803'],
+  'Toxic Storm': ['#0F051D', '#4C1D95', '#84CC16', '#39FF14', '#ECFCCB'],
+  'Frost Ripple': ['#082F49', '#0284C7', '#38BDF8', '#BAE6FD', '#FFFFFF'],
+  'Binary Rain': ['#02131D', '#0369A1', '#00E5FF', '#00FF88', '#D1FAE5'],
+};
+
+/** Closest verified CB-GK-37 Holtek firmware-native mode for each animation preset (zero USB streaming). */
+export const PRESET_TO_FIRMWARE_MODE: Record<string, ModeName> = {
+  'Rainbow Flow': 'wave',
+  Matrix: 'raindrop',
+  Cyberpunk: 'wave_diagonal',
+  Aurora: 'neon',
+  'Neon Pulse': 'breathe',
+  Fire: 'fade',
+  Ocean: 'wave',
+  Galaxy: 'little_stars',
+  'Colour Chase': 'wave',
+  Plasma: 'swirl',
+  'Breathing Gradient': 'breathe',
+  Heartbeat: 'ripple',
+  Sunset: 'wave_diagonal',
+  'Scanner (KITT)': 'laser',
+  'Meteor Shower': 'raindrop',
+  'Audio Equalizer': 'reactive',
+  'Radar Sweep': 'swirl',
+  'Lava Lamp': 'fade',
+  'Synthwave Grid': 'wave_diagonal',
+  'Toxic Storm': 'little_stars',
+  'Frost Ripple': 'ripple',
+  'Binary Rain': 'raindrop',
 };
 
 export const ANIMATION_PRESET_NAMES = Object.keys(ANIMATION_PRESET_PALETTES);
@@ -370,12 +405,40 @@ export function generateAnimationFrames(
       } else if (presetName === 'Neon Pulse' || presetName === 'Breathing Gradient') {
         const pulse = 0.5 + 0.5 * Math.sin(phase * 2 * Math.PI + coord * 1.4);
         frame[k.keyId] = multiStop(stops, pulse);
-      } else if (presetName === 'Plasma') {
+      } else if (presetName === 'Plasma' || presetName === 'Lava Lamp') {
         const v =
           0.5 +
           0.25 * Math.sin(x * 6 + phase * Math.PI * 2) +
           0.25 * Math.cos(y * 5 - phase * Math.PI * 2);
         frame[k.keyId] = multiStop(stops, v);
+      } else if (presetName === 'Scanner (KITT)') {
+        const beamX = 0.5 + 0.48 * Math.sin(phase * Math.PI * 2);
+        const dist = Math.abs(x - beamX);
+        frame[k.keyId] = multiStop(stops, Math.max(0, 1 - dist * 4.2));
+      } else if (presetName === 'Meteor Shower') {
+        const diag = positiveMod(x * 0.8 + y * 0.6 - phase * 1.5, 1);
+        const tail = Math.pow(Math.max(0, 1 - Math.abs(diag - 0.5) * 4.5), 1.6);
+        frame[k.keyId] = multiStop(stops, tail);
+      } else if (presetName === 'Audio Equalizer') {
+        const colHeight = 0.25 + 0.7 * (0.5 + 0.5 * Math.sin(x * 18 + phase * Math.PI * 2));
+        const fromBottom = 1 - y;
+        frame[k.keyId] = fromBottom <= colHeight ? multiStop(stops, fromBottom / Math.max(0.1, colHeight)) : stops[0];
+      } else if (presetName === 'Radar Sweep') {
+        const ang = (Math.atan2(y - 0.5, x - 0.5) / (Math.PI * 2) + 1) % 1;
+        const delta = positiveMod(phase - ang, 1);
+        frame[k.keyId] = multiStop(stops, Math.max(0, 1 - delta * 2.8));
+      } else if (presetName === 'Frost Ripple') {
+        const ring = positiveMod(Math.hypot(x - 0.5, y - 0.5) * 1.8 - phase, 1);
+        frame[k.keyId] = multiStop(stops, Math.max(0, 1 - Math.abs(ring - 0.25) * 3.5));
+      } else if (presetName === 'Binary Rain') {
+        const drop = positiveMod(y - phase * 1.4 + Math.cos(x * 29) * 0.35, 1);
+        frame[k.keyId] = multiStop(stops, drop > 0.65 ? (drop - 0.65) / 0.35 : drop * 0.3);
+      } else if (presetName === 'Toxic Storm') {
+        const bolt = Math.abs(y - (0.5 + 0.32 * Math.sin(x * 13 + phase * Math.PI * 2)));
+        frame[k.keyId] = multiStop(stops, Math.max(0, 1 - bolt * 4.0));
+      } else if (presetName === 'Synthwave Grid') {
+        const grid = 0.5 + 0.5 * Math.sin((x * 10 + phase * Math.PI * 2)) * Math.cos(y * 8);
+        frame[k.keyId] = multiStop(stops, grid);
       } else {
         const t = positiveMod(coord - phase, 1);
         frame[k.keyId] = multiStop(stops, t);

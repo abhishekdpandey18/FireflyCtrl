@@ -1,6 +1,6 @@
 {
   "name": "fireflyctrl-web",
-  "version": "1.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Browser-based RGB keyboard customization studio for the Cosmic Byte Firefly CB-GK-37 using WebHID",
   "type": "module",

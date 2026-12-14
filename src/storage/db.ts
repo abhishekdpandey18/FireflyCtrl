@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../version';
 /**
  * Pure frontend IndexedDB persistence layer for FireflyCtrl Web.
  * Persists profiles, animations, LED mapping, flash write history, and user preferences,
@@ -54,8 +55,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   highContrastLegends: false,
   reducedMotion: false,
   autoReconnect: true,
-  showBeginnerTips: true,
-  onboardingCompleted: false,
+  showBeginnerTips: false,
+  onboardingCompleted: true,
 };
 
 export const DEFAULT_PROFILES: FireflyProfile[] = [
@@ -267,6 +268,7 @@ export function migrateProfile(raw: Partial<FireflyProfile>): FireflyProfile {
 }
 
 export interface FullWorkspaceBackup {
+  appVersion?: string;
   schema: 'fireflyctrl-web-backup';
   version: 1;
   exportedAt: number;
@@ -363,6 +365,7 @@ export const fireflyDb = {
     return {
       schema: 'fireflyctrl-web-backup',
       version: 1,
+      appVersion: APP_VERSION,
       exportedAt: Date.now(),
       profiles,
       animations,

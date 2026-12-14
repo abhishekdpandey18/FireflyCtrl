@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { FireflyController } from '../hardware/controller';
 import {
+  CalibrationStats,
   LedMappingManager,
   STANDARD_HOLTEK_TKL_TEMPLATE,
 } from '../hardware/ledMapping';
@@ -27,6 +28,7 @@ import {
 } from '../effects/animationEngine';
 import { DEFAULT_PALETTE_HEX } from '../effects/presets';
 import { generatePerKeyDesign } from '../effects/generators';
+import { generateSmartRandomPalette } from '../utils/colorTools';
 
 export type NavSection =
   | 'dashboard'
@@ -106,7 +108,17 @@ interface StudioContextValue {
   // LED Mapping & Calibration
   ledMapping: Record<string, number>;
   ledCollisions: Array<{ ledIndex: number; keys: string[] }>;
-  setKeyLedIndex: (keyId: string, ledIndex: number) => void;
+  verifiedLedKeys: string[];
+  blankLedIndices: number[];
+  calibrationStats: CalibrationStats;
+  setKeyLedIndex: (keyId: string, ledIndex: number, verified?: boolean) => void;
+  markLedKeyVerified: (keyId: string) => void;
+  markBlankLedIndex: (ledIndex: number, isBlank?: boolean) => void;
+  predictRowLedMapping: (rowIndex: number) => number;
+  predictAllLedRows: () => number;
+  resolveLedCollisions: () => number;
+  clearUnverifiedLedMappings: () => number;
+  randomizeCohesiveTheme: () => void;
   clearKeyLedIndex: (keyId: string) => void;
   resetAllLedMappings: () => void;
   importLedMapping: (map: Record<string, number>) => void;
@@ -186,7 +198,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isSimulated, setIsSimulated] = useState(false);
   const [packetLog, setPacketLog] = useState<HidPacketRecord[]>([]);
 
-  const [staged, setStaged] = useState<StagedLightingState>(INITIAL_STAGED);
+  const [staged, setStaged] = useState<StagedLightingState>(() => {
+    try {
+      const raw = localStorage.getItem('fireflyctrl_staged_draft_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StagedLightingState>;
+        if (parsed && parsed.mode && Array.isArray(parsed.palette) && parsed.palette.length === 7) {
+          return { ...INITIAL_STAGED, ...parsed };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INITIAL_STAGED;
+  });
   const [undoStack, setUndoStack] = useState<StagedLightingState[]>([]);
   const [redoStack, setRedoStack] = useState<StagedLightingState[]>([]);
   const [applied, setApplied] = useState<StagedLightingState | null>(null);
@@ -198,6 +223,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [ledMapping, setLedMapping] = useState<Record<string, number>>({});
   const [ledCollisions, setLedCollisions] = useState<Array<{ ledIndex: number; keys: string[] }>>([]);
+  const [verifiedLedKeys, setVerifiedLedKeys] = useState<string[]>([]);
+  const [blankLedIndices, setBlankLedIndices] = useState<number[]>([]);
+  const [calibrationStats, setCalibrationStats] = useState<CalibrationStats>({
+    totalKeys: 87, mappedCount: 0, verifiedCount: 0, predictedCount: 0,
+    unmappedCount: 87, blankCount: 0, collisionCount: 0, percentComplete: 0,
+  });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const writeManagerRef = useRef<FlashWriteManager | null>(null);
@@ -225,7 +256,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const notify = useCallback((text: string, kind: ToastMessage['kind'] = 'info') => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+    setToasts((prev) => [...prev.filter((t) => t.text !== text).slice(-2), { id, kind, text }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4200);
@@ -606,13 +637,93 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [notify]);
 
   // LED Mapping operations
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem('fireflyctrl_staged_draft_v1', JSON.stringify(staged));
+      } catch {
+        // ignore quota errors
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [staged]);
+
   const setKeyLedIndex = useCallback(
-    (keyId: string, ledIndex: number) => {
-      ledManagerRef.current!.setLedIndex(keyId, ledIndex, 'guided_sweep');
+    (keyId: string, ledIndex: number, verified = true) => {
+      ledManagerRef.current!.setLedIndex(keyId, ledIndex, 'guided_sweep', verified);
       syncLedState();
     },
     [syncLedState]
   );
+
+  const markLedKeyVerified = useCallback(
+    (keyId: string) => {
+      ledManagerRef.current!.markKeyVerified(keyId);
+      syncLedState();
+    },
+    [syncLedState]
+  );
+
+  const markBlankLedIndex = useCallback(
+    (ledIndex: number, isBlank = true) => {
+      ledManagerRef.current!.markBlankIndex(ledIndex, isBlank);
+      syncLedState();
+    },
+    [syncLedState]
+  );
+
+  const predictRowLedMapping = useCallback(
+    (rowIndex: number) => {
+      const count = ledManagerRef.current!.predictRowKeys(rowIndex);
+      syncLedState();
+      if (count > 0) {
+        notify(`Auto-predicted ${count} keys in Row ${rowIndex + 1}. Pulse to verify!`, 'success');
+      } else {
+        notify(`Calibrate at least 1 anchor key in Row ${rowIndex + 1} first.`, 'warning');
+      }
+      return count;
+    },
+    [notify, syncLedState]
+  );
+
+  const predictAllLedRows = useCallback(() => {
+    const count = ledManagerRef.current!.predictAllUncalibratedRows();
+    syncLedState();
+    if (count > 0) {
+      notify(`Auto-predicted ${count} unmapped keys across anchored rows! Verify with Test Pulse.`, 'success');
+    } else {
+      notify('Map at least 1–2 anchor keys per row before running Smart Auto-Predict.', 'warning');
+    }
+    return count;
+  }, [notify, syncLedState]);
+
+  const resolveLedCollisions = useCallback(() => {
+    const cleared = ledManagerRef.current!.resolveCollisions();
+    syncLedState();
+    if (cleared > 0) notify(`Resolved ${cleared} duplicate LED index collision(s).`, 'success');
+    return cleared;
+  }, [notify, syncLedState]);
+
+  const clearUnverifiedLedMappings = useCallback(() => {
+    const removed = ledManagerRef.current!.clearUnverified();
+    syncLedState();
+    if (removed > 0) notify(`Cleared ${removed} unverified predicted key(s).`, 'info');
+    return removed;
+  }, [notify, syncLedState]);
+
+  const randomizeCohesiveTheme = useCallback(() => {
+    const { baseHex, harmony, palette } = generateSmartRandomPalette();
+    const modes: ModeName[] = ['wave', 'wave_diagonal', 'breathe', 'swirl', 'neon', 'ripple'];
+    const mode = modes[Math.floor(Math.random() * modes.length)];
+    updateStaged({
+      mode,
+      colorSlot: 'rainbow',
+      customHex: baseHex,
+      palette,
+      activeThemeName: `Random ${harmony.replace('_', ' ')}`,
+    });
+    notify(`Generated cohesive ${harmony.replace('_', ' ')} palette (${mode}).`, 'info');
+  }, [notify, updateStaged]);
 
   const clearKeyLedIndex = useCallback(
     (keyId: string) => {
@@ -878,8 +989,30 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flashStats,
     resetFlashDedupe,
     ledMapping,
+
     ledCollisions,
+
+    verifiedLedKeys,
+
+    blankLedIndices,
+
+    calibrationStats,
+
     setKeyLedIndex,
+
+    markLedKeyVerified,
+
+    markBlankLedIndex,
+
+    predictRowLedMapping,
+
+    predictAllLedRows,
+
+    resolveLedCollisions,
+
+    clearUnverifiedLedMappings,
+
+    randomizeCohesiveTheme,
     clearKeyLedIndex,
     resetAllLedMappings,
     importLedMapping,

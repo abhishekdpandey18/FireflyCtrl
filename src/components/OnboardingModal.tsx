@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Usb, Palette, Crosshair, ShieldCheck, ArrowRight, Cpu, X } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
+import { APP_FULL_TITLE } from '../version';
 
 const STEPS = [
   {
-    title: 'Welcome to FireflyCtrl Web',
+    title: 'Welcome to {APP_FULL_TITLE}',
     desc: 'Customize your Cosmic Byte Firefly CB-GK-37 directly in your browser using WebHID — no Python, desktop apps, or cloud servers required.',
     icon: Usb,
   },

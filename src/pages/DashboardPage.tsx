@@ -9,7 +9,6 @@ import {
   Palette,
   Keyboard,
   Film,
-  Zap,
   Power,
   Moon,
   Crosshair,
@@ -22,7 +21,18 @@ import { MODE_LABELS, ModeName } from '../hardware/protocol';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
 import { DOM_CODE_TO_GK37 } from '../utils/colorTools';
 
-const QUICK_MODES: ModeName[] = ['static', 'wave', 'breathe', 'reactive', 'ripple', 'swirl', 'per_key'];
+const QUICK_MODES: ModeName[] = [
+  'static',
+  'wave',
+  'wave_diagonal',
+  'breathe',
+  'reactive',
+  'ripple',
+  'raindrop',
+  'swirl',
+  'per_key',
+];
+
 const BRIGHTNESS_STOPS = [
   { label: 'Off', val: 0 },
   { label: '25%', val: 16 },
@@ -40,8 +50,11 @@ export const DashboardPage: React.FC = () => {
     isSimulated,
     deviceStatus,
     flashStats,
-    lastSyncAt,
+    ledMapping,
     preferences,
+    updatePreferences,
+    refreshStatus,
+    randomizeCohesiveTheme,
     setNav,
     setDeviceModalOpen,
     setCalibrationModalOpen,
@@ -53,6 +66,8 @@ export const DashboardPage: React.FC = () => {
   const [previewSource, setPreviewSource] = useState<'staged' | 'hardware'>('staged');
   const [keyTestEnabled, setKeyTestEnabled] = useState(false);
   const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
+  const [lastKeyTested, setLastKeyTested] = useState<string | null>(null);
+  const [keyPressCount, setKeyPressCount] = useState(0);
 
   useEffect(() => {
     if (preferences.reducedMotion) return;
@@ -61,14 +76,13 @@ export const DashboardPage: React.FC = () => {
     const tick = (now: number) => {
       const dt = (now - last) / 1000;
       last = now;
-      setPhase((p) => p + dt * (0.4 + staged.speed * 0.45));
+      if (!document.hidden) setPhase((p) => p + dt * (0.4 + staged.speed * 0.45));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [staged.speed, preferences.reducedMotion]);
 
-  // Live Physical Keypress Visualizer
   useEffect(() => {
     if (!keyTestEnabled) {
       setPressedKeys(new Set());
@@ -78,6 +92,8 @@ export const DashboardPage: React.FC = () => {
       const kid = DOM_CODE_TO_GK37[e.code];
       if (!kid) return;
       setPressedKeys((prev) => new Set(prev).add(kid));
+      setLastKeyTested(kid);
+      setKeyPressCount((c) => c + 1);
     };
     const up = (e: KeyboardEvent) => {
       const kid = DOM_CODE_TO_GK37[e.code];
@@ -114,261 +130,112 @@ export const DashboardPage: React.FC = () => {
 
   const flashPct = Math.min(100, (flashStats.writesLastHour / flashStats.maxWritesPerHour) * 100);
   const remainingWrites = Math.max(0, flashStats.maxWritesPerHour - flashStats.writesLastHour);
+  const calibratedCount = Object.keys(ledMapping).length;
 
   return (
-    <div className="space-y-5">
-      {/* Beginner 3-Step Quick Start Banner (when disconnected & tips enabled) */}
+    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
+      {/* Compact Beginner Quick-Start Strip (single slim row when disconnected) */}
       {preferences.showBeginnerTips && connectionState !== 'connected' && (
-        <div className="studio-panel flex flex-wrap items-center justify-between gap-4 border-accent/35 bg-gradient-to-r from-accent/10 via-obsidian-900 to-obsidian-900 p-4">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="rounded-full bg-accent px-2.5 py-0.5 font-bold text-obsidian-950">
-              GET STARTED
-            </span>
-            <span className="text-slate-200">
-              <strong>1.</strong> Connect your GK-37 (or Try Simulator) →{' '}
-              <strong>2.</strong> Pick a theme or paint keys → <strong>3.</strong> Click{' '}
-              <span className="text-accent">Apply</span>.
-            </span>
-          </div>
-          <div className="flex gap-2">
+        <div className="flex flex-shrink-0 items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px]">
+          <span className="truncate text-slate-200">
+            <strong className="text-accent">Quick Start:</strong> 1. Connect GK-37 (or Simulator) → 2. Preview lighting below → 3. Click <strong>Apply</strong>.
+          </span>
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => void connectSimulated()}
-              className="studio-btn border-amber-500/40 bg-amber-500/10 py-1.5 text-xs text-amber-200"
+              className="rounded-lg border border-slate-700 bg-obsidian-950 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-accent"
             >
-              <Cpu className="h-3.5 w-3.5" /> Try Simulator
+              Try Simulator
             </button>
             <button
               type="button"
               onClick={() => setDeviceModalOpen(true)}
-              className="studio-btn-accent py-1.5 text-xs"
+              className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-bold text-obsidian-950"
             >
-              <Usb className="h-3.5 w-3.5" /> Connect GK-37
+              Connect GK-37
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePreferences({ showBeginnerTips: false })}
+              title="Dismiss beginner tips"
+              className="rounded-lg px-1.5 py-1 text-[11px] text-slate-400 hover:text-white"
+            >
+              ×
             </button>
           </div>
         </div>
       )}
 
-      {/* Top Status Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {/* Connection Card */}
-        <div className="studio-panel p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Hardware Status
+      {/* Pinned Compact Keyboard Preview */}
+      <div className="studio-panel flex-shrink-0 p-2.5">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-white">Live Preview</span>
+            <span className="rounded-full bg-obsidian-950 px-2 py-0.5 font-mono text-[10px] text-accent">
+              {MODE_LABELS[activeRenderState.mode]}
             </span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                connectionState === 'connected'
-                  ? isSimulated
-                    ? 'bg-amber-500/15 text-amber-300'
-                    : 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-slate-800 text-slate-400'
-              }`}
-            >
-              {connectionState === 'connected'
-                ? isSimulated
-                  ? 'Simulated'
-                  : 'Connected'
-                : 'Disconnected'}
-            </span>
-          </div>
-          <div className="mt-2.5 text-base font-bold text-white">Cosmic Byte Firefly GK-37</div>
-          <div className="mt-1 font-mono text-xs text-slate-400">
-            04D9:A1CD • FW {deviceStatus?.firmwareVersion ?? 'Not Probed'}
-          </div>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setDeviceModalOpen(true)}
-              className="studio-btn flex-1 py-1.5 text-xs"
-            >
-              <Usb className="h-3.5 w-3.5 text-accent" />
-              {connectionState === 'connected' ? 'Diagnostics' : 'Connect'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCalibrationModalOpen(true)}
-              className="studio-btn py-1.5 text-xs"
-              title="Guided LED Calibration Wizard"
-            >
-              <Crosshair className="h-3.5 w-3.5 text-accent" />
-              Calibrate
-            </button>
-          </div>
-        </div>
-
-        {/* Active Theme & Power Quick Controls */}
-        <div className="studio-panel p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Active Theme
-            </span>
-            <Sparkles className="h-4 w-4 text-accent" />
-          </div>
-          <div className="mt-2.5 truncate text-base font-bold text-white">
-            {staged.activeThemeName}
-          </div>
-          <div className="mt-1 text-xs text-slate-400">
-            Mode: <span className="font-semibold text-accent">{MODE_LABELS[staged.mode]}</span>
-          </div>
-          <div className="mt-3 flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => updateStaged({ brightness: staged.brightness > 0 ? 0 : 56 })}
-              className={`studio-btn flex-1 py-1 text-[11px] ${
-                staged.brightness === 0 ? 'border-rose-500/50 bg-rose-500/15 text-rose-200' : ''
-              }`}
-            >
-              <Power className="h-3 w-3" /> {staged.brightness === 0 ? 'Turn On' : 'Lights Off'}
-            </button>
-            <button
-              type="button"
-              onClick={() => updateStaged({ brightness: 13 })}
-              className="studio-btn flex-1 py-1 text-[11px]"
-            >
-              <Moon className="h-3 w-3 text-amber-300" /> Night 20%
-            </button>
-          </div>
-        </div>
-
-        {/* Brightness & Speed with Quick Stops */}
-        <div className="studio-panel p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Output Controls
-            </span>
-            <Zap className="h-4 w-4 text-accent" />
-          </div>
-          <div className="mt-2.5 space-y-2">
-            <div>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1 text-slate-300">
-                  <Sun className="h-3.5 w-3.5 text-amber-300" /> Brightness
-                </span>
-                <span className="font-mono text-slate-300">
-                  {Math.round((staged.brightness / 63) * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={63}
-                value={staged.brightness}
-                onChange={(e) => updateStaged({ brightness: Number(e.target.value) }, false)}
-                className="w-full"
-              />
-              <div className="mt-1 flex justify-between gap-1">
-                {BRIGHTNESS_STOPS.map((s) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    onClick={() => updateStaged({ brightness: s.val })}
-                    className={`flex-1 rounded py-0.5 text-[10px] transition ${
-                      Math.abs(staged.brightness - s.val) <= 2
-                        ? 'bg-accent/20 font-semibold text-accent'
-                        : 'bg-obsidian-950 text-slate-500 hover:text-slate-200'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="mb-0.5 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1 text-slate-300">
-                  <Gauge className="h-3.5 w-3.5 text-accent" /> Speed
-                </span>
-                <span className="font-mono text-slate-300">{staged.speed} / 7</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={7}
-                value={staged.speed}
-                onChange={(e) => updateStaged({ speed: Number(e.target.value) }, false)}
-                className="w-full"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Flash Write Monitor & Forecast */}
-        <div className="studio-panel p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              FlashGuard Budget
-            </span>
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-white">{remainingWrites}</span>
-            <span className="text-xs text-slate-400">writes left this hour</span>
-          </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className={`h-full rounded-full transition-all ${
-                flashPct > 80 ? 'bg-rose-500' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
-              }`}
-              style={{ width: `${Math.max(4, flashPct)}%` }}
-            />
-          </div>
-          <div className="mt-2 text-[11px] text-slate-400">
-            {lastSyncAt
-              ? `Synced at ${new Date(lastSyncAt).toLocaleTimeString()}`
-              : 'Preview runs locally with 0 USB writes'}
-          </div>
-        </div>
-      </div>
-
-      {/* Live Keyboard Preview with Staged/Hardware Toggle & Keypress Tester */}
-      <div className="studio-panel p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-base font-bold text-white">Live Hardware Preview</h2>
-            <div className="flex rounded-xl border border-slate-800 bg-obsidian-950 p-0.5 text-[11px]">
+            <div className="flex rounded-lg border border-slate-800 bg-obsidian-950 p-0.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => setPreviewSource('staged')}
-                className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                className={`rounded px-2 py-0.5 font-semibold ${
                   previewSource === 'staged' ? 'bg-accent text-obsidian-950' : 'text-slate-400'
                 }`}
               >
-                Staged Preview
+                Staged
               </button>
               <button
                 type="button"
                 disabled={!applied}
                 onClick={() => setPreviewSource('hardware')}
-                className={`rounded-lg px-2.5 py-1 font-semibold transition disabled:opacity-40 ${
+                className={`rounded px-2 py-0.5 font-semibold disabled:opacity-35 ${
                   previewSource === 'hardware' ? 'bg-emerald-400 text-obsidian-950' : 'text-slate-400'
                 }`}
               >
-                Last Applied HW
+                Last HW
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setKeyTestEnabled((v) => !v)}
-              className={`studio-btn py-1 text-[11px] ${
-                keyTestEnabled ? 'border-accent bg-accent/15 text-accent' : ''
+              className={`rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
+                keyTestEnabled
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-slate-800 bg-obsidian-950 text-slate-400 hover:text-white'
               }`}
+              title="Highlight keys as you type on your physical keyboard"
             >
-              <Activity className="h-3.5 w-3.5" />
-              {keyTestEnabled ? 'Key Tester Active (Type!)' : 'Test Physical Keys'}
+              <Activity className="mr-1 inline h-3 w-3" />
+              Key Test {keyTestEnabled ? `ON (${keyPressCount}${lastKeyTested ? ` • ${lastKeyTested}` : ''})` : 'OFF'}
             </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setNav('lighting')} className="studio-btn py-1.5 text-xs">
-              <Palette className="h-3.5 w-3.5 text-accent" /> Lighting
+            <button
+              type="button"
+              onClick={() =>
+                updateStaged({
+                  mode: 'static',
+                  colorSlot: 'custom',
+                  customHex: '#F59E0B',
+                  palette: Array(7).fill('#F59E0B'),
+                  brightness: 13,
+                  activeThemeName: 'Night 20%',
+                })
+              }
+              className="rounded-lg border border-slate-800 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:border-amber-400/50"
+            >
+              <Moon className="mr-1 inline h-3 w-3" />
+              Night
             </button>
-            <button type="button" onClick={() => setNav('keyboard')} className="studio-btn py-1.5 text-xs">
-              <Keyboard className="h-3.5 w-3.5 text-accent" /> Per-Key
-            </button>
-            <button type="button" onClick={() => setNav('animation')} className="studio-btn py-1.5 text-xs">
-              <Film className="h-3.5 w-3.5 text-accent" /> Animation
+            <button
+              type="button"
+              onClick={() => updateStaged({ brightness: 0, activeThemeName: 'Lights Off' })}
+              className="rounded-lg border border-slate-800 bg-obsidian-950 px-2 py-1 text-[10px] font-semibold text-slate-300 hover:border-rose-400/50 hover:text-rose-300"
+            >
+              <Power className="mr-1 inline h-3 w-3" />
+              Off
             </button>
           </div>
         </div>
@@ -376,70 +243,266 @@ export const DashboardPage: React.FC = () => {
         <KeyboardCanvas
           keyColors={previewColors}
           pressedKeys={pressedKeys}
+          ledMapping={ledMapping}
           highContrast={preferences.highContrastLegends}
           interactive={false}
+          maxHeightClass="max-h-[205px]"
         />
-
-        {/* One-Click Firmware Mode Quick Bar */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Quick Mode:
-          </span>
-          {QUICK_MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => updateStaged({ mode: m })}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                staged.mode === m
-                  ? 'bg-accent text-obsidian-950 font-semibold'
-                  : 'border border-slate-800 bg-obsidian-950 text-slate-400 hover:text-white'
-              }`}
-            >
-              {MODE_LABELS[m]}
-            </button>
-          ))}
-        </div>
       </div>
 
-      {/* Quick Lighting Presets */}
-      <div className="studio-panel p-5">
-        <div className="mb-3">
-          <h3 className="text-sm font-bold text-white">Quick Lighting Presets</h3>
-          <p className="text-xs text-slate-400">One-click staging for instant solid colours or native rainbow wave.</p>
+      {/* Bottom 12-Column Zero-Scroll Control Deck */}
+      <div className="grid min-h-0 flex-1 grid-cols-12 gap-2.5 overflow-hidden">
+        {/* Col 1: Brightness, Speed & Hardware Modes */}
+        <div className="studio-panel col-span-12 flex min-h-0 flex-col justify-between p-3 lg:col-span-5">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Sun className="h-3.5 w-3.5 text-accent" /> Brightness
+              </span>
+              <div className="flex items-center gap-1">
+                {BRIGHTNESS_STOPS.map((st) => (
+                  <button
+                    key={st.label}
+                    type="button"
+                    onClick={() => updateStaged({ brightness: st.val })}
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] transition ${
+                      Math.abs(staged.brightness - st.val) <= 2
+                        ? 'bg-accent font-bold text-obsidian-950'
+                        : 'bg-obsidian-950 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={63}
+              value={staged.brightness}
+              onChange={(e) => updateStaged({ brightness: Number(e.target.value) }, false)}
+              className="w-full"
+            />
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-1 text-slate-300">
+                    <Gauge className="h-3 w-3 text-accent" /> Speed
+                  </span>
+                  <span className="font-mono text-white">{staged.speed}/7</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={7}
+                  value={staged.speed}
+                  onChange={(e) => updateStaged({ speed: Number(e.target.value) }, false)}
+                  className="w-full"
+                />
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] text-slate-300">Direction</div>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-obsidian-950 p-0.5 text-[10px]">
+                  {[0, 1].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => updateStaged({ direction: d })}
+                      className={`rounded py-1 font-semibold ${
+                        staged.direction === d
+                          ? 'bg-accent text-obsidian-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {d === 0 ? 'Right →' : '← Left'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Firmware Mode Pills */}
+          <div className="mt-2 border-t border-slate-800/80 pt-2">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Hardware Modes (MCU Native)
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {QUICK_MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => updateStaged({ mode: m, activeThemeName: MODE_LABELS[m] })}
+                  className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
+                    staged.mode === m
+                      ? 'bg-accent text-obsidian-950'
+                      : 'border border-slate-800 bg-obsidian-950 text-slate-300 hover:border-accent/50'
+                  }`}
+                >
+                  {MODE_LABELS[m]}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-9">
-          {QUICK_COLOR_PRESETS.map((preset) => (
+
+        {/* Col 2: Quick Colour Swatches & Studio Shortcuts */}
+        <div className="studio-panel col-span-12 flex min-h-0 flex-col justify-between p-3 lg:col-span-4">
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Sparkles className="h-3.5 w-3.5 text-accent" /> 1-Click Colour Presets
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={randomizeCohesiveTheme}
+                  className="rounded bg-obsidian-950 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:text-accent"
+                >
+                  Randomize
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNav('lighting')}
+                  className="text-[10px] font-semibold text-accent hover:underline"
+                >
+                  Full Picker →
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1.5">
+              {QUICK_COLOR_PRESETS.slice(0, 12).map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  title={p.name}
+                  onClick={() => {
+                    pushRecentColor(p.hex);
+                    updateStaged({
+                      mode: 'static',
+                      colorSlot: 'custom',
+                      customHex: p.hex,
+                      palette: Array(7).fill(p.hex),
+                      activeThemeName: p.name,
+                    });
+                  }}
+                  className="group flex flex-col items-center gap-1 rounded-lg border border-slate-800 bg-obsidian-950 p-1.5 transition hover:border-white/40"
+                >
+                  <span className="h-4 w-full rounded" style={{ backgroundColor: p.hex }} />
+                  <span className="w-full truncate text-center text-[9px] text-slate-400 group-hover:text-white">
+                    {p.name.split(' ')[0]}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-slate-800/80 pt-2">
             <button
-              key={preset.name}
               type="button"
-              onClick={() => {
-                pushRecentColor(preset.hex);
-                const nextPalette = [...staged.palette];
-                nextPalette[6] = preset.hex;
-                updateStaged({
-                  mode: preset.mode,
-                  colorSlot: preset.colorSlot,
-                  customHex: preset.hex,
-                  palette: nextPalette,
-                  activeThemeName: preset.name,
-                });
-              }}
-              className="group flex flex-col items-center gap-2 rounded-xl border border-slate-800 bg-obsidian-950/80 p-3 transition hover:border-accent/50 hover:bg-obsidian-800"
+              onClick={() => setNav('keyboard')}
+              className="studio-btn justify-center py-1.5 text-[10px]"
             >
-              <span
-                className="h-7 w-7 rounded-full border border-white/20 shadow transition group-hover:scale-110"
-                style={{
-                  background:
-                    preset.name === 'Rainbow'
-                      ? 'conic-gradient(#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)'
-                      : preset.hex,
-                  boxShadow: `0 0 14px ${preset.hex}44`,
-                }}
-              />
-              <span className="text-[11px] font-medium text-slate-200">{preset.name}</span>
+              <Keyboard className="h-3 w-3 text-accent" /> Per-Key
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setNav('animation')}
+              className="studio-btn justify-center py-1.5 text-[10px]"
+            >
+              <Film className="h-3 w-3 text-accent" /> Animate
+            </button>
+            <button
+              type="button"
+              onClick={() => setNav('effects')}
+              className="studio-btn justify-center py-1.5 text-[10px]"
+            >
+              <Palette className="h-3 w-3 text-accent" /> Effects
+            </button>
+          </div>
+        </div>
+
+        {/* Col 3: Hardware & FlashGuard Telemetry */}
+        <div className="studio-panel col-span-12 flex min-h-0 flex-col justify-between p-3 lg:col-span-3">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Cpu className="h-3.5 w-3.5 text-accent" /> Hardware Status
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  connectionState === 'connected'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {connectionState === 'connected'
+                  ? isSimulated
+                    ? 'Simulator'
+                    : 'Connected'
+                  : 'Offline'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+                <div className="text-slate-500">Firmware</div>
+                <div className="font-mono font-bold text-white">
+                  {deviceStatus?.firmwareVersion ?? '0x0401'}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+                <div className="text-slate-500">LED Map</div>
+                <div className="font-mono font-bold text-accent">{calibratedCount} / 87</div>
+              </div>
+            </div>
+
+            {/* FlashGuard Meter */}
+            <div className="rounded-lg border border-slate-800 bg-obsidian-950 p-2">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="flex items-center gap-1 font-semibold text-emerald-300">
+                  <ShieldCheck className="h-3 w-3" /> FlashGuard
+                </span>
+                <span className="font-mono text-slate-300">{remainingWrites} left / hr</span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full transition-all ${
+                    flashPct > 80 ? 'bg-rose-400' : flashPct > 50 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.max(4, flashPct)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDeviceModalOpen(true)}
+              className="studio-btn justify-center py-1.5 text-[10px]"
+            >
+              <Usb className="h-3 w-3 text-accent" /> Device
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalibrationModalOpen(true)}
+              className="studio-btn justify-center py-1.5 text-[10px]"
+            >
+              <Crosshair className="h-3 w-3 text-accent" /> Calibrate
+            </button>
+            {connectionState === 'connected' && (
+              <button
+                type="button"
+                onClick={() => void refreshStatus()}
+                className="studio-btn col-span-2 justify-center py-1 text-[10px]"
+              >
+                Sync Hardware Status
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

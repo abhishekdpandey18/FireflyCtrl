@@ -137,7 +137,7 @@ export const EffectsLibraryPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
       {/* Beginner Guide Banner */}
       {preferences.showBeginnerTips && (
         <div className="studio-panel flex flex-wrap items-center justify-between gap-3 border-accent/25 bg-accent/5 px-4 py-3 text-xs">
@@ -157,7 +157,7 @@ export const EffectsLibraryPage: React.FC = () => {
       )}
 
       {/* Search, Category Filter & Execution Pills */}
-      <div className="studio-panel space-y-3 p-4">
+      <div className="studio-panel flex-shrink-0 space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative min-w-[220px] flex-1 max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
@@ -254,7 +254,7 @@ export const EffectsLibraryPage: React.FC = () => {
         </div>
       ) : (
         /* Effects Cards Grid */
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 xl:grid-cols-4 content-start">
           {filtered.map((item) => {
             const isFav = preferences.favoriteEffects.includes(item.id);
             const isSelected = selectedId === item.id;

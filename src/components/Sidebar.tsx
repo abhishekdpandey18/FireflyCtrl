@@ -16,6 +16,7 @@ import {
   Search,
 } from 'lucide-react';
 import { NavSection, useStudio } from '../store/useStudioStore';
+import { APP_NAME, APP_VERSION } from '../version';
 
 const NAV_ITEMS: Array<{
   id: NavSection;
@@ -53,18 +54,18 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       className={`flex flex-shrink-0 flex-col border-r border-slate-800/80 bg-obsidian-900/95 transition-all duration-200 ${
-        sidebarCollapsed ? 'w-[74px]' : 'w-64'
+        sidebarCollapsed ? 'w-[68px]' : 'w-56'
       }`}
     >
       {/* Brand + Collapse toggle */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-4">
+      <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2.5">
         <div className="flex items-center gap-3 overflow-hidden">
           <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/40 shadow-glow">
             <Keyboard className="h-5 w-5" />
           </div>
           {!sidebarCollapsed && (
             <div className="truncate">
-              <div className="text-sm font-extrabold tracking-tight text-white">FireflyCtrl Web</div>
+              <div className="flex items-center gap-1.5 text-sm font-extrabold tracking-tight text-white"><span>{APP_NAME}</span><span className="rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] text-accent">v{APP_VERSION}</span></div>
               <div className="font-mono text-[10px] text-slate-400">CB-GK-37 • WebHID</div>
             </div>
           )}
@@ -112,7 +113,7 @@ export const Sidebar: React.FC = () => {
               type="button"
               onClick={() => setNav(id)}
               title={sidebarCollapsed ? label : undefined}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition ${
                 sidebarCollapsed ? 'justify-center' : ''
               } ${
                 active
@@ -152,7 +153,7 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* Bottom Hardware & FlashGuard cards */}
-      <div className="space-y-2.5 border-t border-slate-800/80 p-3">
+      <div className="space-y-2 border-t border-slate-800/80 p-2.5">
         <button
           type="button"
           onClick={() => setDeviceModalOpen(true)}

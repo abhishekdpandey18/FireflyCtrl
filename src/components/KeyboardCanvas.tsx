@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BOARD_HEIGHT_U, BOARD_WIDTH_U, GK37_KEYS, GK37_KEY_MAP, KeyDef } from '../keyboard/layout';
 
 export type KeyboardInteractionMode =
@@ -28,6 +28,7 @@ interface KeyboardCanvasProps {
   highContrast?: boolean;
   interactive?: boolean;
   compact?: boolean;
+  maxHeightClass?: string;
   svgExternalRef?: React.MutableRefObject<SVGSVGElement | null>;
 }
 
@@ -58,6 +59,7 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
   highContrast = false,
   interactive = true,
   compact = false,
+  maxHeightClass,
   svgExternalRef,
 }) => {
   const internalRef = useRef<SVGSVGElement | null>(null);
@@ -67,6 +69,15 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
     null
   );
   const lastClickedIdxRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const release = () => {
+      setIsPointerDown(false);
+      setDragRect(null);
+    };
+    window.addEventListener('pointerup', release);
+    return () => window.removeEventListener('pointerup', release);
+  }, []);
 
   const setSvgRef = useCallback(
     (node: SVGSVGElement | null) => {
@@ -197,50 +208,27 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
   return (
     <div
       className={`relative w-full select-none rounded-2xl border border-slate-800/90 bg-gradient-to-b from-[#111726] via-[#0c101b] to-[#080b12] shadow-2xl ${
-        compact ? 'p-2.5' : 'p-4'
+        compact ? 'p-2' : 'px-3 py-2'
       }`}
     >
-      {/* Chassis header + floating contextual key inspector */}
-      {!compact && (
-        <div className="mb-2 flex min-h-[20px] flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent shadow-glow" />
-            <span>COSMIC BYTE FIREFLY CB-GK-37 • 87-KEY ANSI TKL</span>
-          </div>
-
-          {hoveredDef ? (
-            <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-obsidian-950/90 px-2.5 py-0.5 font-mono text-[10px] normal-case text-slate-300">
-              <span
-                className="h-2.5 w-2.5 rounded-full border border-white/25"
-                style={{ backgroundColor: hoveredColor ?? '#182032' }}
-              />
-              <strong className="text-white">{hoveredDef.label}</strong>
-              <span className="text-slate-500">({hoveredDef.group})</span>
-              <span className="text-accent">{hoveredColor?.toUpperCase()}</span>
-              <span className="text-slate-400">
-                LED: {typeof hoveredLed === 'number' ? `#${hoveredLed}` : 'Uncalibrated'}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 font-mono text-[10px]">
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> CAPS
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> SCRLK
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> WIN
-              </span>
-            </div>
-          )}
+      {hoveredDef && (
+        <div className="pointer-events-none absolute right-2.5 top-2 z-10 flex items-center gap-2 rounded-md border border-white/10 bg-[#0b0e16]/95 px-2 py-0.5 font-mono text-[10px] text-slate-300 shadow">
+          <span
+            className="h-2 w-2 rounded-full border border-white/25"
+            style={{ backgroundColor: hoveredColor ?? '#182032' }}
+          />
+          <strong className="text-white">{hoveredDef.label}</strong>
+          <span className="text-accent">{hoveredColor?.toUpperCase()}</span>
+          <span className="text-slate-400">
+            {typeof hoveredLed === 'number' ? `LED #${hoveredLed}` : 'Unmapped'}
+          </span>
         </div>
       )}
 
       <svg
         ref={setSvgRef}
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        className={`h-auto w-full ${
+        className={`mx-auto block w-auto max-w-full ${maxHeightClass ?? (compact ? 'max-h-[185px]' : 'max-h-[215px]')} ${
           interactive && (interactionMode === 'paint' || interactionMode === 'eyedropper')
             ? 'cursor-crosshair'
             : interactive && (interactionMode === 'erase' || interactionMode === 'fill')

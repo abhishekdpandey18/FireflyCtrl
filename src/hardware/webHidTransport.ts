@@ -17,6 +17,33 @@ export function isWebHidSupported(): boolean {
   return typeof navigator !== 'undefined' && typeof navigator.hid !== 'undefined';
 }
 
+export function isSecureContextForWebHid(): boolean {
+  if (typeof window === 'undefined') return true;
+  return Boolean(window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms = 3500, label = 'HID operation'): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms. Check USB cable or replug keyboard.`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function withRetry<T>(fn: () => Promise<T>, retries = 1, delayMs = 180): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (retries <= 0) throw err;
+    await sleep(delayMs);
+    return fn();
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -160,7 +187,7 @@ export class WebHidFireflyTransport implements FireflyTransport {
     if (!this.controlDevice || !this.controlDevice.opened) {
       throw new Error('Keyboard control interface is not connected.');
     }
-    await this.controlDevice.sendFeatureReport(0x00, payload8 as BufferSource);
+    await withRetry(() => withTimeout(this.controlDevice!.sendFeatureReport(0x00, payload8 as BufferSource), 3500, "Feature report TX"));
     await sleep(15);
   }
 
@@ -168,7 +195,7 @@ export class WebHidFireflyTransport implements FireflyTransport {
     if (!this.controlDevice || !this.controlDevice.opened) {
       throw new Error('Keyboard control interface is not connected.');
     }
-    const view = await this.controlDevice.receiveFeatureReport(0x00);
+    const view = await withRetry(() => withTimeout(this.controlDevice!.receiveFeatureReport(0x00), 3500, "Feature report RX"));
     return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
   }
 
@@ -176,7 +203,7 @@ export class WebHidFireflyTransport implements FireflyTransport {
     if (!this.controlDevice || !this.controlDevice.opened) {
       throw new Error('Keyboard control interface is not connected.');
     }
-    await this.controlDevice.sendReport(0x00, payload64 as BufferSource);
+    await withRetry(() => withTimeout(this.controlDevice!.sendReport(0x00, payload64 as BufferSource), 3500, "Output report TX"));
     await sleep(15);
   }
 

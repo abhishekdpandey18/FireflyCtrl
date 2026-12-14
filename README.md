@@ -1,4 +1,4 @@
-# FireflyCtrl Web — Browser-Based RGB Keyboard Customization Studio
+# FireflyCtrl Web v2.0.1 — Browser-Based RGB Keyboard Customization Studio
 
 **FireflyCtrl Web** is a 100% client-side, zero-backend RGB keyboard customization studio built for the **Cosmic Byte Firefly CB-GK-37** (Holtek USB HID `04D9:A1CD`, verified firmware `0x0401`) using the **WebHID API**, React, TypeScript, Vite, Tailwind CSS, Framer Motion, and IndexedDB.
 

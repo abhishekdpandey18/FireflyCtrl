@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ShieldCheck, Crosshair, Command, Keyboard } from 'lucide-react';
-import { StudioProvider, useStudio } from './store/useStudioStore';
+import { NavSection, StudioProvider, useStudio } from './store/useStudioStore';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { APP_FULL_TITLE } from './version';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { DeviceModal } from './components/DeviceModal';
@@ -25,6 +27,7 @@ const StudioShell: React.FC = () => {
     preferences,
     flashStats,
     ledMapping,
+    setNav,
     undo,
     redo,
     applyToKeyboard,
@@ -51,14 +54,12 @@ const StudioShell: React.FC = () => {
 
       const mod = e.ctrlKey || e.metaKey;
 
-      // Ctrl/Cmd + K -> Command Palette
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen(!commandPaletteOpen);
         return;
       }
 
-      // Escape closes topmost modal
       if (e.key === 'Escape') {
         if (commandPaletteOpen) setCommandPaletteOpen(false);
         else if (shortcutsModalOpen) setShortcutsModalOpen(false);
@@ -69,7 +70,6 @@ const StudioShell: React.FC = () => {
 
       if (isEditable) return;
 
-      // Ctrl/Cmd + Z (Undo) & Ctrl/Cmd + Y or Ctrl/Cmd + Shift + Z (Redo)
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -82,14 +82,22 @@ const StudioShell: React.FC = () => {
         return;
       }
 
-      // Ctrl/Cmd + Enter -> Apply to Keyboard
       if (mod && e.key === 'Enter') {
         e.preventDefault();
         void applyToKeyboard();
         return;
       }
 
-      // ? -> Keyboard Shortcuts Cheat Sheet
+      if (e.altKey && !mod && e.key >= '1' && e.key <= '7') {
+        const order: NavSection[] = ['dashboard', 'keyboard', 'lighting', 'animation', 'effects', 'profiles', 'settings'];
+        const targetNav = order[Number(e.key) - 1];
+        if (targetNav) {
+          e.preventDefault();
+          setNav(targetNav);
+          return;
+        }
+      }
+
       if (e.key === '?' && !mod && !e.altKey) {
         e.preventDefault();
         setShortcutsModalOpen(!shortcutsModalOpen);
@@ -107,6 +115,7 @@ const StudioShell: React.FC = () => {
     setShortcutsModalOpen,
     setCalibrationModalOpen,
     setDeviceModalOpen,
+    setNav,
     undo,
     redo,
     applyToKeyboard,
@@ -135,45 +144,38 @@ const StudioShell: React.FC = () => {
   const compact = preferences.uiDensity === 'compact';
 
   return (
-    <div className="relative flex min-h-screen bg-obsidian-950 text-slate-100">
-      {/* Subtle Ambient Accent Glow */}
-      <div
-        className="pointer-events-none fixed inset-0 z-0 opacity-20"
-        style={{
-          background:
-            'radial-gradient(circle at 82% 8%, rgb(var(--accent-rgb) / 0.25), transparent 42%), radial-gradient(circle at 18% 92%, rgb(var(--accent-rgb) / 0.14), transparent 38%)',
-        }}
-      />
+    <div className="relative flex h-screen w-screen overflow-hidden bg-obsidian-950 text-slate-100">
 
       <Sidebar />
 
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+      <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar />
-        <main className={`flex-1 overflow-y-auto ${compact ? 'p-4' : 'p-6'}`}>
+        <main className={`min-h-0 flex-1 overflow-hidden ${compact ? 'p-2.5' : 'p-3'}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={nav}
-              initial={preferences.reducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
+              initial={preferences.reducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={preferences.reducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
-              transition={{ duration: preferences.reducedMotion ? 0 : 0.18 }}
-              className="mx-auto max-w-7xl"
+              exit={preferences.reducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+              transition={{ duration: preferences.reducedMotion ? 0 : 0.14 }}
+              className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col overflow-hidden"
             >
               {renderPage()}
             </motion.div>
           </AnimatePresence>
         </main>
 
-        {/* Compact Studio Status Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 bg-obsidian-900/80 px-5 py-2 text-[11px] text-slate-400 backdrop-blur">
-          <div className="flex flex-wrap items-center gap-3">
+        {/* Slim Studio Status Footer */}
+        <footer className="flex flex-shrink-0 items-center justify-between gap-2 border-t border-slate-800/80 bg-obsidian-900/85 px-4 py-1 text-[10px] text-slate-400 backdrop-blur">
+          <div className="flex items-center gap-3">
+            <span className="font-mono font-semibold text-slate-300">{APP_FULL_TITLE}</span>
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               className="inline-flex items-center gap-1 hover:text-white"
             >
               <Command className="h-3 w-3 text-accent" />
-              <kbd className="rounded bg-obsidian-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <kbd className="rounded bg-obsidian-950 px-1 py-0.5 font-mono text-[9px] text-slate-300">
                 Ctrl+K
               </kbd>
               <span>Palette</span>
@@ -184,13 +186,13 @@ const StudioShell: React.FC = () => {
               className="inline-flex items-center gap-1 hover:text-white"
             >
               <Keyboard className="h-3 w-3 text-accent" />
-              <kbd className="rounded bg-obsidian-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <kbd className="rounded bg-obsidian-950 px-1 py-0.5 font-mono text-[9px] text-slate-300">
                 ?
               </kbd>
               <span>Shortcuts</span>
             </button>
             <span className="hidden sm:inline text-slate-500">
-              <kbd className="rounded bg-obsidian-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+              <kbd className="rounded bg-obsidian-950 px-1 py-0.5 font-mono text-[9px] text-slate-300">
                 Ctrl+Enter
               </kbd>{' '}
               Apply
@@ -224,16 +226,16 @@ const StudioShell: React.FC = () => {
       <OnboardingModal />
 
       {/* Toast stack */}
-      <div className="fixed bottom-12 right-5 z-50 flex max-w-md flex-col gap-2">
+      <div className="fixed bottom-10 right-4 z-50 flex max-w-md flex-col gap-1.5">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div
               key={t.id}
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              initial={{ opacity: 0, y: 10, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.96 }}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
               onClick={() => dismissToast(t.id)}
-              className={`cursor-pointer rounded-xl border px-4 py-3 text-xs font-medium shadow-xl backdrop-blur-md ${
+              className={`cursor-pointer rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl backdrop-blur-md ${
                 t.kind === 'success'
                   ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
                   : t.kind === 'error'
@@ -253,9 +255,11 @@ const StudioShell: React.FC = () => {
 };
 
 export const App: React.FC = () => (
-  <StudioProvider>
-    <StudioShell />
-  </StudioProvider>
+  <ErrorBoundary>
+    <StudioProvider>
+      <StudioShell />
+    </StudioProvider>
+  </ErrorBoundary>
 );
 
 export default App;

@@ -30,3 +30,17 @@ describe('Animation Engine & Per-Key Generators', () => {
     expect(applyEasing(0.5, 'ease_in')).toBeCloseTo(0.25, 4);
   });
 });
+
+import { ANIMATION_PRESET_NAMES, PRESET_TO_FIRMWARE_MODE } from '../effects/generators';
+
+describe('Expanded 22 Animation Presets & Firmware Mode Mapping', () => {
+  it('generates frames for all 22 presets and maps each to a verified firmware mode', () => {
+    expect(ANIMATION_PRESET_NAMES.length).toBeGreaterThanOrEqual(22);
+    for (const name of ANIMATION_PRESET_NAMES) {
+      const proj = createProjectFromPreset(name, 4, 200);
+      expect(proj.frames).toHaveLength(4);
+      expect(Object.keys(proj.frames[0].colors).length).toBe(87);
+      expect(PRESET_TO_FIRMWARE_MODE[name]).toBeDefined();
+    }
+  });
+});
