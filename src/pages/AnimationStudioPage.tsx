@@ -12,6 +12,12 @@ import {
   Save,
   Send,
   Sparkles,
+  Layers,
+  ArrowLeftRight,
+  GitMerge,
+  Download,
+  Upload,
+  Cpu,
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
@@ -25,31 +31,34 @@ import {
   ANIMATION_PRESET_NAMES,
   AnimationDirection,
   EasingCurve,
+  lerpHex,
 } from '../effects/generators';
+import { GK37_KEYS } from '../keyboard/layout';
+import { extractTopPalette } from '../utils/colorTools';
 
 export const AnimationStudioPage: React.FC = () => {
-  const { animations, saveAnimationProject, updateStaged, notify } = useStudio();
+  const { animations, saveAnimationProject, updateStaged, preferences, notify } = useStudio();
 
   const [project, setProject] = useState<AnimationProjectData>(() =>
     animations[0] ? { ...animations[0] } : createProjectFromPreset('Cyberpunk', 8, 280)
   );
   const [activeFrameIdx, setActiveFrameIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [onionSkin, setOnionSkin] = useState(true);
   const [paintColor, setPaintColor] = useState('#00E5FF');
   const [liveColors, setLiveColors] = useState<Record<string, string>>(
     () => project.frames[0]?.colors ?? {}
   );
 
   const elapsedRef = useRef(0);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync preview when not playing
   useEffect(() => {
     if (!isPlaying) {
       setLiveColors(project.frames[activeFrameIdx]?.colors ?? {});
     }
   }, [project, activeFrameIdx, isPlaying]);
 
-  // Smooth local requestAnimationFrame playback (strictly zero USB writes)
   useEffect(() => {
     if (!isPlaying) return;
     let raf = 0;
@@ -79,33 +88,32 @@ export const AnimationStudioPage: React.FC = () => {
   }, [isPlaying, project]);
 
   const activeFrame = project.frames[activeFrameIdx] ?? project.frames[0];
+  const prevFrameColors =
+    onionSkin && !isPlaying && activeFrameIdx > 0
+      ? project.frames[activeFrameIdx - 1]?.colors ?? null
+      : null;
 
   const handleLoadPreset = (presetName: string) => {
     setIsPlaying(false);
     elapsedRef.current = 0;
-    const next = createProjectFromPreset(presetName, 8, 280, project.direction);
-    setProject(next);
+    setProject(createProjectFromPreset(presetName, 8, 280, project.direction));
     setActiveFrameIdx(0);
   };
 
   const handlePaintFrameKey = (keyId: string, hex: string) => {
     if (isPlaying) setIsPlaying(false);
-    setProject((prev) => {
-      const frames = prev.frames.map((f, i) =>
+    setProject((prev) => ({
+      ...prev,
+      frames: prev.frames.map((f, i) =>
         i === activeFrameIdx ? { ...f, colors: { ...f.colors, [keyId]: hex } } : f
-      );
-      return { ...prev, frames };
-    });
+      ),
+    }));
   };
 
   const addFrame = () => {
     setIsPlaying(false);
     const nextFrames = [...project.frames];
-    nextFrames.splice(activeFrameIdx + 1, 0, {
-      id: createFrameId(),
-      colors: {},
-      durationMs: 300,
-    });
+    nextFrames.splice(activeFrameIdx + 1, 0, { id: createFrameId(), colors: {}, durationMs: 300 });
     setProject({ ...project, frames: nextFrames });
     setActiveFrameIdx(activeFrameIdx + 1);
   };
@@ -124,13 +132,102 @@ export const AnimationStudioPage: React.FC = () => {
     setActiveFrameIdx(activeFrameIdx + 1);
   };
 
+  /** Insert 2 smoothly tweened frames between the current frame and the next frame. */
+  const insertTweenFrames = () => {
+    if (project.frames.length < 2) {
+      notify('Add at least 2 frames before generating tween transitions.', 'info');
+      return;
+    }
+    setIsPlaying(false);
+    const f1 = project.frames[activeFrameIdx];
+    const f2 = project.frames[(activeFrameIdx + 1) % project.frames.length];
+    const generated = [0.33, 0.67].map((t) => {
+      const colors: Record<string, string> = {};
+      for (const k of GK37_KEYS) {
+        colors[k.keyId] = lerpHex(f1.colors[k.keyId] ?? '#141926', f2.colors[k.keyId] ?? '#141926', t);
+      }
+      return { id: createFrameId(), colors, durationMs: Math.round((f1.durationMs + f2.durationMs) / 2) };
+    });
+    const nextFrames = [...project.frames];
+    nextFrames.splice(activeFrameIdx + 1, 0, ...generated);
+    setProject({ ...project, frames: nextFrames });
+    notify('Inserted 2 smoothly interpolated tween frames.', 'success');
+  };
+
+  const reverseFrames = () => {
+    setIsPlaying(false);
+    setProject({ ...project, frames: [...project.frames].reverse() });
+    setActiveFrameIdx(0);
+    notify('Reversed frame order.', 'info');
+  };
+
+  const buildPingPong = () => {
+    if (project.frames.length < 2) return;
+    setIsPlaying(false);
+    const mirror = project.frames
+      .slice(1, -1)
+      .reverse()
+      .map((f) => ({ id: createFrameId(), colors: { ...f.colors }, durationMs: f.durationMs }));
+    setProject({ ...project, frames: [...project.frames, ...mirror] });
+    notify(`Appended ${mirror.length} mirrored frames for Ping-Pong bounce loop.`, 'success');
+  };
+
+  const applyDurationToAll = () => {
+    const dur = activeFrame?.durationMs ?? 300;
+    setProject({
+      ...project,
+      frames: project.frames.map((f) => ({ ...f, durationMs: dur })),
+    });
+    notify(`Applied ${dur}ms duration to all ${project.frames.length} frames.`, 'info');
+  };
+
+  const exportAnimationJson = () => {
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.firefly-anim.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('Exported animation project JSON.', 'success');
+  };
+
+  const handleImportAnim = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as AnimationProjectData;
+      if (!Array.isArray(parsed.frames) || parsed.frames.length === 0) {
+        throw new Error('Invalid animation JSON.');
+      }
+      setProject({ ...parsed, id: `anim_${Date.now().toString(36)}` });
+      setActiveFrameIdx(0);
+      notify(`Imported animation "${parsed.name}".`, 'success');
+    } catch {
+      notify('Invalid FireflyCtrl animation JSON file.', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const convertToHardwarePalette = () => {
+    const top7 = extractTopPalette(liveColors);
+    updateStaged({
+      mode: 'wave',
+      colorSlot: 'rainbow',
+      palette: top7,
+      activeThemeName: `${project.name} (HW Wave)`,
+    });
+    notify(
+      'Extracted top 7 colours into a Hardware-Native Wave effect (runs on keyboard MCU with 0 USB streaming)!',
+      'success'
+    );
+  };
+
   const deleteFrame = () => {
     setIsPlaying(false);
     if (project.frames.length <= 1) {
-      setProject({
-        ...project,
-        frames: [{ id: createFrameId(), colors: {}, durationMs: 300 }],
-      });
+      setProject({ ...project, frames: [{ id: createFrameId(), colors: {}, durationMs: 300 }] });
       setActiveFrameIdx(0);
       return;
     }
@@ -143,44 +240,21 @@ export const AnimationStudioPage: React.FC = () => {
     const target = activeFrameIdx + delta;
     if (target < 0 || target >= project.frames.length) return;
     const nextFrames = [...project.frames];
-    [nextFrames[activeFrameIdx], nextFrames[target]] = [
-      nextFrames[target],
-      nextFrames[activeFrameIdx],
-    ];
+    [nextFrames[activeFrameIdx], nextFrames[target]] = [nextFrames[target], nextFrames[activeFrameIdx]];
     setProject({ ...project, frames: nextFrames });
     setActiveFrameIdx(target);
   };
 
-  const updateFrameDuration = (durationMs: number) => {
-    const clamped = Math.max(50, Math.min(5000, durationMs));
-    setProject((prev) => ({
-      ...prev,
-      frames: prev.frames.map((f, i) => (i === activeFrameIdx ? { ...f, durationMs: clamped } : f)),
-    }));
-  };
-
-  const stageCurrentFrameForHardware = () => {
-    updateStaged({
-      mode: 'per_key',
-      perKey: { ...liveColors },
-      activeThemeName: `${project.name} (Frame ${activeFrameIdx + 1})`,
-    });
-    notify(
-      `Staged Frame #${activeFrameIdx + 1} as Per-Key Static. Click Apply in top bar to write safely.`,
-      'info'
-    );
-  };
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header Controls */}
       <div className="studio-panel flex flex-wrap items-center justify-between gap-3 p-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="text"
             value={project.name}
             onChange={(e) => setProject({ ...project, name: e.target.value })}
-            className="studio-input w-48 font-semibold"
+            className="studio-input w-44 font-semibold"
             placeholder="Animation name"
           />
           <select
@@ -188,7 +262,7 @@ export const AnimationStudioPage: React.FC = () => {
             onChange={(e) => e.target.value && handleLoadPreset(e.target.value)}
             className="studio-input text-xs"
           >
-            <option value="">Load Animation Preset...</option>
+            <option value="">Load Preset...</option>
             {ANIMATION_PRESET_NAMES.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -197,53 +271,66 @@ export const AnimationStudioPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-obsidian-950 px-2.5 py-1.5 text-xs">
-            <span className="text-slate-400">Paint</span>
             <input
               type="color"
               value={paintColor}
               onChange={(e) => setPaintColor(e.target.value.toUpperCase())}
-              className="h-4 w-6 cursor-pointer bg-transparent"
+              className="h-4 w-5 cursor-pointer bg-transparent"
             />
           </label>
-          <button
-            type="button"
-            onClick={() => void saveAnimationProject(project)}
-            className="studio-btn text-xs"
-          >
-            <Save className="h-3.5 w-3.5 text-accent" /> Save Project
+          <button type="button" onClick={() => void saveAnimationProject(project)} className="studio-btn py-1.5 text-xs">
+            <Save className="h-3.5 w-3.5 text-accent" /> Save
+          </button>
+          <button type="button" onClick={exportAnimationJson} className="studio-btn py-1.5 text-xs" title="Export Animation JSON">
+            <Download className="h-3.5 w-3.5" />
+          </button>
+          <input ref={importRef} type="file" accept=".json" onChange={(e) => void handleImportAnim(e)} className="hidden" />
+          <button type="button" onClick={() => importRef.current?.click()} className="studio-btn py-1.5 text-xs" title="Import Animation JSON">
+            <Upload className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={stageCurrentFrameForHardware}
-            className="studio-btn-accent py-1.5 text-xs"
-            title="Animation preview runs locally with 0 USB writes. Stage a single frame for hardware Per-Key upload."
+            onClick={convertToHardwarePalette}
+            className="studio-btn border-emerald-500/40 bg-emerald-500/10 py-1.5 text-xs text-emerald-200"
+            title="Extract top 7 colours into a Firmware-Native Wave effect"
           >
-            <Send className="h-3.5 w-3.5" /> Stage Frame to HW
+            <Cpu className="h-3.5 w-3.5" /> To HW Wave
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              updateStaged({
+                mode: 'per_key',
+                perKey: { ...liveColors },
+                activeThemeName: `${project.name} (Frame ${activeFrameIdx + 1})`,
+              });
+              notify(`Staged Frame #${activeFrameIdx + 1} as Per-Key Static.`, 'info');
+            }}
+            className="studio-btn-accent py-1.5 text-xs"
+          >
+            <Send className="h-3.5 w-3.5" /> Stage Frame
           </button>
         </div>
       </div>
 
-      {/* Interactive Keyboard Preview */}
+      {/* Interactive Preview with Onion Skinning */}
       <KeyboardCanvas
         keyColors={liveColors}
+        onionSkinColors={prevFrameColors}
         interactionMode="paint"
         activeColor={paintColor}
         onPaintKey={handlePaintFrameKey}
+        highContrast={preferences.highContrastLegends}
       />
 
-      {/* Playback & Settings Bar */}
+      {/* Playback & Settings */}
       <div className="studio-panel grid grid-cols-1 gap-4 p-4 lg:grid-cols-12">
-        {/* Playback controls */}
-        <div className="flex flex-wrap items-center gap-2 lg:col-span-5">
-          <button
-            type="button"
-            onClick={() => setIsPlaying((p) => !p)}
-            className="studio-btn-accent px-4 py-2 text-xs"
-          >
+        <div className="flex flex-wrap items-center gap-1.5 lg:col-span-5">
+          <button type="button" onClick={() => setIsPlaying((p) => !p)} className="studio-btn-accent px-3.5 py-2 text-xs">
             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            <span>{isPlaying ? 'Pause' : 'Play Preview'}</span>
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
           </button>
           <button
             type="button"
@@ -254,29 +341,32 @@ export const AnimationStudioPage: React.FC = () => {
             }}
             className="studio-btn py-2 text-xs"
           >
-            <Square className="h-3.5 w-3.5" /> Stop
+            <Square className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setProject({ ...project, loop: !project.loop })}
-            className={`studio-btn py-2 text-xs ${
-              project.loop ? 'border-accent/50 bg-accent/15 text-accent' : ''
-            }`}
+            className={`studio-btn py-2 text-xs ${project.loop ? 'border-accent/50 bg-accent/15 text-accent' : ''}`}
           >
             <Repeat className="h-3.5 w-3.5" /> Loop
           </button>
           <button
             type="button"
             onClick={() => setProject({ ...project, interpolate: !project.interpolate })}
-            className={`studio-btn py-2 text-xs ${
-              project.interpolate ? 'border-accent/50 bg-accent/15 text-accent' : ''
-            }`}
+            className={`studio-btn py-2 text-xs ${project.interpolate ? 'border-accent/50 bg-accent/15 text-accent' : ''}`}
           >
-            <Sparkles className="h-3.5 w-3.5" /> Smooth Blend
+            <Sparkles className="h-3.5 w-3.5" /> Blend
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnionSkin((v) => !v)}
+            title="Show ghost overlay of previous frame while painting"
+            className={`studio-btn py-2 text-xs ${onionSkin ? 'border-accent/50 bg-accent/15 text-accent' : ''}`}
+          >
+            <Layers className="h-3.5 w-3.5" /> Onion
           </button>
         </div>
 
-        {/* Speed, Easing, Direction, Frame Duration */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-7">
           <div>
             <div className="mb-1 flex justify-between text-[11px] text-slate-400">
@@ -289,22 +379,31 @@ export const AnimationStudioPage: React.FC = () => {
               max={3.0}
               step={0.1}
               value={project.speedMultiplier}
-              onChange={(e) =>
-                setProject({ ...project, speedMultiplier: Number(e.target.value) })
-              }
+              onChange={(e) => setProject({ ...project, speedMultiplier: Number(e.target.value) })}
               className="w-full"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] text-slate-400">Frame Duration (ms)</label>
+            <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Duration (ms)</span>
+              <button type="button" onClick={applyDurationToAll} className="text-[10px] text-accent hover:underline">
+                All
+              </button>
+            </div>
             <input
               type="number"
               min={50}
               max={5000}
               step={50}
               value={activeFrame?.durationMs ?? 300}
-              onChange={(e) => updateFrameDuration(Number(e.target.value))}
+              onChange={(e) => {
+                const clamped = Math.max(50, Math.min(5000, Number(e.target.value) || 50));
+                setProject((prev) => ({
+                  ...prev,
+                  frames: prev.frames.map((f, i) => (i === activeFrameIdx ? { ...f, durationMs: clamped } : f)),
+                }));
+              }}
               className="studio-input w-full font-mono text-xs"
             />
           </div>
@@ -324,7 +423,7 @@ export const AnimationStudioPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] text-slate-400">Preset Direction</label>
+            <label className="mb-1 block text-[11px] text-slate-400">Direction</label>
             <select
               value={project.direction}
               onChange={(e) => {
@@ -348,27 +447,36 @@ export const AnimationStudioPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Frame Timeline */}
+      {/* Frame Timeline with Tween / Reverse / Ping-Pong */}
       <div className="studio-panel space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold text-white">
-            Timeline ({project.frames.length} Frames) — Zero USB writes during preview
+            Timeline ({project.frames.length} Frames) — 0 USB writes during preview
           </div>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" onClick={addFrame} className="studio-btn py-1 text-xs">
               <Plus className="h-3.5 w-3.5 text-accent" /> Add
             </button>
             <button type="button" onClick={duplicateFrame} className="studio-btn py-1 text-xs">
-              <Copy className="h-3.5 w-3.5" /> Duplicate
+              <Copy className="h-3.5 w-3.5" /> Dup
             </button>
-            <button type="button" onClick={() => moveFrame(-1)} className="studio-btn py-1 text-xs">
+            <button type="button" onClick={insertTweenFrames} className="studio-btn py-1 text-xs" title="Insert 2 smoothly interpolated frames">
+              <GitMerge className="h-3.5 w-3.5 text-accent" /> Auto-Tween
+            </button>
+            <button type="button" onClick={reverseFrames} className="studio-btn py-1 text-xs" title="Reverse frame order">
+              <ArrowLeftRight className="h-3.5 w-3.5" /> Reverse
+            </button>
+            <button type="button" onClick={buildPingPong} className="studio-btn py-1 text-xs" title="Append mirrored bounce frames">
+              Ping-Pong
+            </button>
+            <button type="button" onClick={() => moveFrame(-1)} className="studio-btn px-2 py-1">
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={() => moveFrame(1)} className="studio-btn py-1 text-xs">
+            <button type="button" onClick={() => moveFrame(1)} className="studio-btn px-2 py-1">
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
             <button type="button" onClick={deleteFrame} className="studio-btn py-1 text-xs text-rose-300">
-              <Trash2 className="h-3.5 w-3.5" /> Delete
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -409,7 +517,6 @@ export const AnimationStudioPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Saved Animations in IndexedDB */}
       {animations.length > 0 && (
         <div className="studio-panel p-4">
           <div className="mb-2 text-xs font-bold text-white">Saved Animation Projects (IndexedDB)</div>

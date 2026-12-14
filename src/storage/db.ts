@@ -1,12 +1,7 @@
 /**
  * Pure frontend IndexedDB persistence layer for FireflyCtrl Web.
- * Persists:
- * - Theme & Profile configurations
- * - Animation Studio projects
- * - Custom colour palettes (recent, favourites, custom presets)
- * - LED calibration mapping
- * - Flash write history (FlashWriteManager)
- * - User preferences (accent colour, defaults)
+ * Persists profiles, animations, LED mapping, flash write history, and user preferences,
+ * plus full-workspace JSON backup & restore.
  */
 
 import type { AnimationProjectData } from '../effects/animationEngine';
@@ -39,6 +34,12 @@ export interface UserPreferences {
   defaultBrightness: number;
   defaultSpeed: number;
   activeProfileId: string | null;
+  uiDensity: 'comfortable' | 'compact';
+  highContrastLegends: boolean;
+  reducedMotion: boolean;
+  autoReconnect: boolean;
+  showBeginnerTips: boolean;
+  onboardingCompleted: boolean;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -49,6 +50,12 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   defaultBrightness: 56,
   defaultSpeed: 4,
   activeProfileId: 'prof_cyberpunk',
+  uiDensity: 'comfortable',
+  highContrastLegends: false,
+  reducedMotion: false,
+  autoReconnect: true,
+  showBeginnerTips: true,
+  onboardingCompleted: false,
 };
 
 export const DEFAULT_PROFILES: FireflyProfile[] = [
@@ -242,20 +249,34 @@ export function migrateProfile(raw: Partial<FireflyProfile>): FireflyProfile {
     name: String(raw.name || 'Imported Profile').trim(),
     type: raw.type === 'per_key' ? 'per_key' : 'effect',
     mode: (raw.mode as ModeName) || 'wave',
-    brightness: Number.isFinite(raw.brightness) ? Math.max(0, Math.min(63, Number(raw.brightness))) : 48,
+    brightness: Number.isFinite(raw.brightness)
+      ? Math.max(0, Math.min(63, Number(raw.brightness)))
+      : 48,
     speed: Number.isFinite(raw.speed) ? Math.max(1, Math.min(7, Number(raw.speed))) : 4,
     direction: raw.direction ? 1 : 0,
     colorSlot: (raw.colorSlot as ColorSlotName) || 'rainbow',
     customHex: raw.customHex || '#00E5FF',
-    palette: Array.isArray(raw.palette) && raw.palette.length === 7 ? [...raw.palette] : [...DEFAULT_PALETTE_HEX],
+    palette:
+      Array.isArray(raw.palette) && raw.palette.length === 7
+        ? [...raw.palette]
+        : [...DEFAULT_PALETTE_HEX],
     perKey: raw.perKey && typeof raw.perKey === 'object' ? { ...raw.perKey } : {},
     favorite: Boolean(raw.favorite),
     updatedAt: raw.updatedAt || Date.now(),
   };
 }
 
+export interface FullWorkspaceBackup {
+  schema: 'fireflyctrl-web-backup';
+  version: 1;
+  exportedAt: number;
+  profiles: FireflyProfile[];
+  animations: AnimationProjectData[];
+  ledMapping: LedMappingData | null;
+  preferences: UserPreferences;
+}
+
 export const fireflyDb = {
-  // ---------------- Profiles ----------------
   async listProfiles(): Promise<FireflyProfile[]> {
     const all = await withStore<FireflyProfile[]>(STORES.PROFILES, 'readonly', (s) => s.getAll());
     if (all.length === 0) {
@@ -279,9 +300,10 @@ export const fireflyDb = {
     await withStore(STORES.PROFILES, 'readwrite', (s) => s.delete(id));
   },
 
-  // ---------------- Animations ----------------
   async listAnimations(): Promise<AnimationProjectData[]> {
-    const all = await withStore<AnimationProjectData[]>(STORES.ANIMATIONS, 'readonly', (s) => s.getAll());
+    const all = await withStore<AnimationProjectData[]>(STORES.ANIMATIONS, 'readonly', (s) =>
+      s.getAll()
+    );
     return all.sort((a, b) => b.updatedAt - a.updatedAt);
   },
 
@@ -295,7 +317,6 @@ export const fireflyDb = {
     await withStore(STORES.ANIMATIONS, 'readwrite', (s) => s.delete(id));
   },
 
-  // ---------------- Key-Value Store (Preferences, LED Map, Flash History) ----------------
   async getKv<T>(key: string): Promise<T | null> {
     const row = await withStore<{ key: string; value: T } | undefined>(STORES.KV, 'readonly', (s) =>
       s.get(key)
@@ -331,6 +352,46 @@ export const fireflyDb = {
   async saveFlashHistory(data: { timestamps: number[]; lastStateHash: string | null }): Promise<void> {
     await this.setKv('flash_history', data);
   },
+
+  async exportFullBackup(): Promise<FullWorkspaceBackup> {
+    const [profiles, animations, ledMapping, preferences] = await Promise.all([
+      this.listProfiles(),
+      this.listAnimations(),
+      this.getLedMapping(),
+      this.getPreferences(),
+    ]);
+    return {
+      schema: 'fireflyctrl-web-backup',
+      version: 1,
+      exportedAt: Date.now(),
+      profiles,
+      animations,
+      ledMapping,
+      preferences,
+    };
+  },
+
+  async importFullBackup(backup: FullWorkspaceBackup): Promise<void> {
+    if (!backup || backup.schema !== 'fireflyctrl-web-backup') {
+      throw new Error('Invalid FireflyCtrl Web backup file.');
+    }
+    if (Array.isArray(backup.profiles)) {
+      for (const p of backup.profiles) {
+        await this.saveProfile(migrateProfile(p));
+      }
+    }
+    if (Array.isArray(backup.animations)) {
+      for (const a of backup.animations) {
+        await this.saveAnimation(a);
+      }
+    }
+    if (backup.ledMapping) {
+      await this.saveLedMapping(backup.ledMapping);
+    }
+    if (backup.preferences) {
+      await this.savePreferences({ ...DEFAULT_PREFERENCES, ...backup.preferences });
+    }
+  },
 };
 
 export function exportProfileToJson(profile: FireflyProfile): string {
@@ -342,7 +403,6 @@ export function importProfileFromJson(jsonText: string): FireflyProfile {
   if (!parsed || typeof parsed !== 'object' || typeof parsed.name !== 'string' || !parsed.name.trim()) {
     throw new Error('Invalid FireflyCtrl profile JSON: missing "name" field.');
   }
-  // Support importing Python FireflyCtrl v2 profiles (snake_case fields) seamlessly
   const mapped: Partial<FireflyProfile> = {
     name: String(parsed.name),
     type: parsed.type === 'per_key' ? 'per_key' : 'effect',
@@ -353,8 +413,7 @@ export function importProfileFromJson(jsonText: string): FireflyProfile {
     colorSlot: ((parsed.colorSlot ?? parsed.color_slot) as ColorSlotName) || 'rainbow',
     customHex: String(parsed.customHex ?? parsed.custom_hex ?? '#00E5FF'),
     palette: Array.isArray(parsed.palette) ? (parsed.palette as string[]) : undefined,
-    perKey:
-      ((parsed.perKey ?? parsed.per_key) as Record<string, string>) || {},
+    perKey: ((parsed.perKey ?? parsed.per_key) as Record<string, string>) || {},
     favorite: Boolean(parsed.favorite),
   };
   return migrateProfile(mapped);

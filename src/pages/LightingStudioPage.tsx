@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Palette, Sliders, Layers, Sparkles } from 'lucide-react';
+import { Palette, Sliders, Layers, Sparkles, Wand2 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { ColorWheel } from '../components/ColorWheel';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
@@ -7,6 +7,7 @@ import { renderHardwareEffectFrame } from '../effects/effectEngine';
 import { applyGradientToKeys } from '../effects/generators';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
 import { COLOR_SLOTS, ColorSlotName, MODE_LABELS, ModeName } from '../hardware/protocol';
+import { GRADIENT_PRESETS, HarmonyKind, generateHarmonyPalette } from '../utils/colorTools';
 
 const HARDWARE_MODES: ModeName[] = [
   'static',
@@ -23,6 +24,14 @@ const HARDWARE_MODES: ModeName[] = [
   'swirl',
 ];
 
+const HARMONIES: Array<{ id: HarmonyKind; label: string }> = [
+  { id: 'complementary', label: 'Complementary' },
+  { id: 'analogous', label: 'Analogous' },
+  { id: 'triadic', label: 'Triadic' },
+  { id: 'split_complementary', label: 'Split-Comp' },
+  { id: 'monochromatic', label: 'Monochrome' },
+];
+
 export const LightingStudioPage: React.FC = () => {
   const {
     staged,
@@ -34,6 +43,7 @@ export const LightingStudioPage: React.FC = () => {
   } = useStudio();
 
   const [activeSlot, setActiveSlot] = useState<number>(6);
+  const [harmonyKind, setHarmonyKind] = useState<HarmonyKind>('analogous');
   const [gradStart, setGradStart] = useState('#00E5FF');
   const [gradMid, setGradMid] = useState('#A855F7');
   const [gradEnd, setGradEnd] = useState('#FF007F');
@@ -41,14 +51,21 @@ export const LightingStudioPage: React.FC = () => {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
   const activeColor = staged.palette[activeSlot] ?? staged.customHex;
+  const harmonyPalette = useMemo(
+    () => generateHarmonyPalette(activeColor, harmonyKind),
+    [activeColor, harmonyKind]
+  );
 
   const handleWheelChange = (hex: string) => {
     const nextPal = [...staged.palette];
     nextPal[activeSlot] = hex;
-    updateStaged({
-      palette: nextPal,
-      customHex: activeSlot === 6 ? hex : staged.customHex,
-    });
+    updateStaged(
+      {
+        palette: nextPal,
+        customHex: activeSlot === 6 ? hex : staged.customHex,
+      },
+      false
+    );
   };
 
   const applySolidWholeBoard = (hex: string) => {
@@ -79,9 +96,9 @@ export const LightingStudioPage: React.FC = () => {
     }
   };
 
-  const applyGradient = () => {
+  const applyGradient = (stops: [string, string, string] = [gradStart, gradMid, gradEnd], angle = gradAngle) => {
     const targetIds = selectedKeys.size > 0 ? Array.from(selectedKeys) : undefined;
-    const painted = applyGradientToKeys([gradStart, gradMid, gradEnd], gradAngle, targetIds);
+    const painted = applyGradientToKeys(stops, angle, targetIds);
     updateStaged({
       mode: 'per_key',
       perKey: targetIds ? { ...staged.perKey, ...painted } : painted,
@@ -111,17 +128,17 @@ export const LightingStudioPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Live Preview (allows selecting keys directly for targeted color/gradient apply) */}
       <KeyboardCanvas
         keyColors={previewColors}
         selectedKeys={selectedKeys}
         onSelectionChange={setSelectedKeys}
         interactionMode="select"
+        highContrast={preferences.highContrastLegends}
         compact
       />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Left: Colour Wheel & Quick Presets */}
+        {/* Left: Colour Wheel + Color Harmony Generator */}
         <div className="studio-panel space-y-5 p-5 xl:col-span-6">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-bold text-white">
@@ -148,6 +165,54 @@ export const LightingStudioPage: React.FC = () => {
             onCommitColor={pushRecentColor}
           />
 
+          {/* Auto Color Harmony Generator */}
+          <div className="space-y-2.5 border-t border-slate-800 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Wand2 className="h-3.5 w-3.5 text-accent" />
+                Auto Color Harmony (1-Click 7-Slot Palette)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  updateStaged({ palette: harmonyPalette, colorSlot: 'rainbow' });
+                  notify(`Loaded ${harmonyKind} harmony into 7-slot hardware palette!`, 'success');
+                }}
+                className="rounded-lg bg-accent/15 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent/25"
+              >
+                Push to 7-Slot Palette
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {HARMONIES.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => setHarmonyKind(h.id)}
+                  className={`rounded-lg px-2 py-1 text-[11px] transition ${
+                    harmonyKind === h.id
+                      ? 'bg-accent text-obsidian-950 font-semibold'
+                      : 'border border-slate-800 bg-obsidian-950 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {h.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {harmonyPalette.map((hx, i) => (
+                <button
+                  key={`${hx}_${i}`}
+                  type="button"
+                  onClick={() => handleWheelChange(hx)}
+                  title={`Click to pick ${hx}`}
+                  className="h-6 rounded-lg border border-white/15 transition hover:scale-105"
+                  style={{ backgroundColor: hx }}
+                />
+              ))}
+            </div>
+          </div>
+
           {/* Quick One-Click Presets */}
           <div className="border-t border-slate-800 pt-4">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -172,9 +237,8 @@ export const LightingStudioPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: 7-Slot Hardware Palette + Hardware Mode + Gradient Editor */}
+        {/* Right: 7-Slot Palette + Mode Controls + Gradient Presets */}
         <div className="space-y-5 xl:col-span-6">
-          {/* 7-Slot Hardware Palette */}
           <div className="studio-panel space-y-3 p-5">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-bold text-white">
@@ -185,9 +249,6 @@ export const LightingStudioPage: React.FC = () => {
                 Editing Slot {activeSlot + 1}
               </span>
             </div>
-            <p className="text-xs text-slate-400">
-              Click any slot to edit it with the colour wheel. Slot 7 is the active Custom solid colour.
-            </p>
             <div className="grid grid-cols-7 gap-2">
               {staged.palette.map((hx, idx) => (
                 <button
@@ -212,7 +273,6 @@ export const LightingStudioPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Hardware Mode Parameters */}
           <div className="studio-panel space-y-4 p-5">
             <h3 className="flex items-center gap-2 text-sm font-bold text-white">
               <Sliders className="h-4 w-4 text-accent" />
@@ -260,7 +320,7 @@ export const LightingStudioPage: React.FC = () => {
                   min={0}
                   max={63}
                   value={staged.brightness}
-                  onChange={(e) => updateStaged({ brightness: Number(e.target.value) })}
+                  onChange={(e) => updateStaged({ brightness: Number(e.target.value) }, false)}
                   className="w-full"
                 />
               </div>
@@ -274,7 +334,7 @@ export const LightingStudioPage: React.FC = () => {
                   min={1}
                   max={7}
                   value={staged.speed}
-                  onChange={(e) => updateStaged({ speed: Number(e.target.value) })}
+                  onChange={(e) => updateStaged({ speed: Number(e.target.value) }, false)}
                   className="w-full"
                 />
               </div>
@@ -309,14 +369,14 @@ export const LightingStudioPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Gradient Editor */}
+          {/* Gradient Editor + 10 Presets */}
           <div className="studio-panel space-y-3 p-5">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-bold text-white">
                 <Sparkles className="h-4 w-4 text-accent" />
-                Gradient Editor (Per-Key)
+                Gradient Editor & 10 Presets
               </h3>
-              <button type="button" onClick={applyGradient} className="studio-btn-accent py-1 text-xs">
+              <button type="button" onClick={() => applyGradient()} className="studio-btn-accent py-1 text-xs">
                 Apply Gradient
               </button>
             </div>
@@ -356,6 +416,31 @@ export const LightingStudioPage: React.FC = () => {
                   className="w-full"
                 />
               </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {GRADIENT_PRESETS.map((gp) => (
+                <button
+                  key={gp.name}
+                  type="button"
+                  onClick={() => {
+                    setGradStart(gp.stops[0]);
+                    setGradMid(gp.stops[1]);
+                    setGradEnd(gp.stops[2]);
+                    setGradAngle(gp.angle);
+                    applyGradient(gp.stops, gp.angle);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-obsidian-950 px-2 py-1 text-[11px] text-slate-300 hover:border-accent/60 hover:text-white"
+                >
+                  <span
+                    className="h-3 w-5 rounded"
+                    style={{
+                      background: `linear-gradient(90deg, ${gp.stops[0]}, ${gp.stops[1]}, ${gp.stops[2]})`,
+                    }}
+                  />
+                  {gp.name}
+                </button>
+              ))}
             </div>
           </div>
         </div>

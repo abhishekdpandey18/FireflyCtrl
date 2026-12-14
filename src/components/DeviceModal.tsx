@@ -10,10 +10,13 @@ import {
   AlertCircle,
   Terminal,
   Trash2,
+  Copy,
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { isWebHidSupported } from '../hardware/webHidTransport';
 import { DEFAULT_PID, DEFAULT_VID, MODE_ID_TO_NAME, MODE_LABELS } from '../hardware/protocol';
+
+const UDEV_CMD = `echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04d9", ATTRS{idProduct}=="a1cd", MODE="0666", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/99-cosmic-byte-firefly.rules && sudo udevadm control --reload-rules && sudo udevadm trigger`;
 
 export const DeviceModal: React.FC = () => {
   const {
@@ -30,10 +33,20 @@ export const DeviceModal: React.FC = () => {
     reconnectDevice,
     disconnectDevice,
     refreshStatus,
+    notify,
   } = useStudio();
 
   const webHidOk = isWebHidSupported();
   const isSecure = typeof window !== 'undefined' && window.isSecureContext;
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(`Copied ${label} to clipboard.`, 'success');
+    } catch {
+      notify('Clipboard permission unavailable.', 'warning');
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -57,9 +70,14 @@ export const DeviceModal: React.FC = () => {
                 <h2 className="text-lg font-bold text-white">Keyboard Connection & Diagnostics</h2>
                 <p className="mt-0.5 text-xs text-slate-400">
                   Direct browser WebHID communication for Cosmic Byte Firefly CB-GK-37 (VID{' '}
-                  <code className="font-mono text-accent">0x{DEFAULT_VID.toString(16).toUpperCase().padStart(4, '0')}</code>
+                  <code className="font-mono text-accent">
+                    0x{DEFAULT_VID.toString(16).toUpperCase().padStart(4, '0')}
+                  </code>
                   , PID{' '}
-                  <code className="font-mono text-accent">0x{DEFAULT_PID.toString(16).toUpperCase().padStart(4, '0')}</code>)
+                  <code className="font-mono text-accent">
+                    0x{DEFAULT_PID.toString(16).toUpperCase().padStart(4, '0')}
+                  </code>
+                  )
                 </p>
               </div>
               <button
@@ -71,7 +89,6 @@ export const DeviceModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Browser compatibility banner */}
             {(!webHidOk || !isSecure) && (
               <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-400" />
@@ -86,7 +103,6 @@ export const DeviceModal: React.FC = () => {
               </div>
             )}
 
-            {/* Connection error */}
             {connectionError && (
               <div className="mt-4 flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-rose-400" />
@@ -97,7 +113,6 @@ export const DeviceModal: React.FC = () => {
               </div>
             )}
 
-            {/* Action buttons */}
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
@@ -184,33 +199,64 @@ export const DeviceModal: React.FC = () => {
                 <div className="text-slate-500">Reported Mode</div>
                 <div className="mt-1 font-medium text-slate-200">
                   {deviceStatus?.mode !== null && deviceStatus?.mode !== undefined
-                    ? MODE_LABELS[MODE_ID_TO_NAME[deviceStatus.mode]] ?? `0x${deviceStatus.mode.toString(16)}`
+                    ? MODE_LABELS[MODE_ID_TO_NAME[deviceStatus.mode]] ??
+                      `0x${deviceStatus.mode.toString(16)}`
                     : '—'}
                 </div>
               </div>
               {deviceStatus?.rawHello && (
-                <div className="col-span-2 sm:col-span-4 border-t border-slate-800/80 pt-2.5">
+                <div className="col-span-2 border-t border-slate-800/80 pt-2.5 sm:col-span-4">
                   <span className="text-slate-500">0x80 Hello Reply: </span>
-                  <code className="font-mono text-[11px] text-emerald-400">{deviceStatus.rawHello}</code>
+                  <code className="font-mono text-[11px] text-emerald-400">
+                    {deviceStatus.rawHello}
+                  </code>
                 </div>
               )}
             </div>
 
+            {/* Linux udev one-click copy card */}
+            <div className="mt-4 rounded-xl border border-slate-800 bg-obsidian-950/75 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300">
+                  Linux WebHID Permission (udev rule)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText(UDEV_CMD, 'Linux udev command')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-obsidian-900 px-2 py-1 text-[11px] text-accent hover:border-accent"
+                >
+                  <Copy className="h-3 w-3" /> Copy Command
+                </button>
+              </div>
+              <p className="mt-1 truncate font-mono text-[10px] text-slate-500">{UDEV_CMD}</p>
+            </div>
+
             {/* Live HID Packet Monitor */}
-            <div className="mt-5">
+            <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                   <Terminal className="h-3.5 w-3.5 text-accent" />
                   HID Packet Log ({packetLog.length})
                 </span>
                 {packetLog.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearPacketLog}
-                    className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
-                  >
-                    <Trash2 className="h-3 w-3" /> Clear
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyText(JSON.stringify(packetLog, null, 2), 'HID diagnostic JSON')
+                      }
+                      className="flex items-center gap-1 text-[11px] text-accent hover:underline"
+                    >
+                      <Copy className="h-3 w-3" /> Copy JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearPacketLog}
+                      className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
+                    >
+                      <Trash2 className="h-3 w-3" /> Clear
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-800 bg-obsidian-950 p-3 font-mono text-[11px]">
@@ -218,7 +264,10 @@ export const DeviceModal: React.FC = () => {
                   <div className="text-slate-500">No HID packets transmitted yet.</div>
                 ) : (
                   packetLog.map((p, i) => (
-                    <div key={`${p.timestamp}_${i}`} className="flex gap-2 border-b border-slate-900 py-1 last:border-0">
+                    <div
+                      key={`${p.timestamp}_${i}`}
+                      className="flex gap-2 border-b border-slate-900 py-1 last:border-0"
+                    >
                       <span
                         className={`w-16 flex-shrink-0 font-semibold ${
                           p.direction.includes('IN') ? 'text-emerald-400' : 'text-accent'

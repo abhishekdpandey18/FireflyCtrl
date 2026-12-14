@@ -2,6 +2,13 @@
 
 **FireflyCtrl Web** is a 100% client-side, zero-backend RGB keyboard customization studio built for the **Cosmic Byte Firefly CB-GK-37** (Holtek USB HID `04D9:A1CD`, verified firmware `0x0401`) using the **WebHID API**, React, TypeScript, Vite, Tailwind CSS, Framer Motion, and IndexedDB.
 
+## Key Studio Features
+
+- **Guided LED Calibration Wizard**: Three flexible workflows—**Auto-Step Hardware Sweep** (pulses LEDs `0..127` and lets you press the lit physical key on your keyboard to auto-map it), **Key-by-Key Guided Walk** (`1..87`), and an **Opt-In Standard Holtek TKL Template** with single-key hardware Test Pulse and duplicate LED collision detection. Never silently guesses uncalibrated indices.
+- **Interactive Keyboard Studio**: Accurate 87-key ANSI TKL GK-37 layout with Select, Brush, Flood Fill, Eyedropper, Eraser, Horizontal Symmetry Paint, Matrix Transforms (Flip H/V, Shift, Invert, Brightness scale), Quick Gaming Zones (`WASD`, `MOBA`, `FPS Core`, `Vim Nav`, `Perimeter`), Live Keypress Tester, and 2× PNG snapshot export.
+- **Lighting & Animation Studios**: 5-mode Color Harmony Generator, 10 Gradient Presets, 50-step Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), Onion Skinning, Auto-Tween, Ping-Pong loop builder, Animation JSON export/import, and 1-click **"To HW Wave"** palette extraction.
+- **Beginner-Friendly UX & Power Shortcuts**: Interactive 4-step Onboarding Tour, `Ctrl+K` Command Palette, `?` Shortcuts Cheat Sheet, Staged vs. Last Applied HW diff preview, Night Mode / Lights Off quick toggles, drag-and-drop JSON import, Full Workspace Backup/Restore, UI Density (`Comfortable`/`Compact`), High-Contrast Legends, and Reduced Motion support.
+
 ## Verified Hardware Protocol (Ported from Python FireflyCtrl)
 
 All HID packet logic lives in `src/hardware/` with zero UI dependencies and preserves exact byte parity with the verified Python implementation:
@@ -17,7 +24,7 @@ All HID packet logic lives in `src/hardware/` with zero UI dependencies and pres
 ## Browser & OS Requirements
 
 - **Supported Browsers**: Google Chrome, Microsoft Edge, Brave, or Opera (Desktop, over HTTPS or `localhost`).
-- **Linux (`udev` permission)**: To allow Chromium WebHID access to `/dev/hidraw*` without root:
+- **Linux (`udev` permission)**: Copy directly from the Device Modal or run:
   ```bash
   echo 'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04d9", ATTRS{idProduct}=="a1cd", MODE="0666", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/99-cosmic-byte-firefly.rules
   sudo udevadm control --reload-rules && sudo udevadm trigger

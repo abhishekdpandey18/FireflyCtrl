@@ -1,6 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { FireflyController } from '../hardware/controller';
-import { LedMappingManager } from '../hardware/ledMapping';
+import {
+  LedMappingManager,
+  STANDARD_HOLTEK_TKL_TEMPLATE,
+} from '../hardware/ledMapping';
 import {
   ColorSlotName,
   DeviceStatus,
@@ -14,6 +17,7 @@ import { FlashWriteManager, FlashWriteSnapshot, canonicalJson } from '../hardwar
 import {
   DEFAULT_PREFERENCES,
   FireflyProfile,
+  FullWorkspaceBackup,
   UserPreferences,
   fireflyDb,
 } from '../storage/db';
@@ -54,8 +58,16 @@ export interface ToastMessage {
 interface StudioContextValue {
   nav: NavSection;
   setNav: (nav: NavSection) => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (v: boolean) => void;
   deviceModalOpen: boolean;
   setDeviceModalOpen: (open: boolean) => void;
+  calibrationModalOpen: boolean;
+  setCalibrationModalOpen: (open: boolean) => void;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
+  shortcutsModalOpen: boolean;
+  setShortcutsModalOpen: (open: boolean) => void;
 
   // Device & Hardware
   connectionState: 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -69,14 +81,21 @@ interface StudioContextValue {
   reconnectDevice: () => Promise<void>;
   disconnectDevice: () => Promise<void>;
   refreshStatus: () => Promise<void>;
+  testSingleLedPulse: (ledIndex: number, rgb?: RGBTuple) => Promise<boolean>;
 
-  // Staged vs Hardware state
+  // Staged vs Hardware state + Undo/Redo
   staged: StagedLightingState;
   applied: StagedLightingState | null;
   hasUnappliedChanges: boolean;
   isApplying: boolean;
   lastSyncAt: number | null;
-  updateStaged: (patch: Partial<StagedLightingState>) => void;
+  updateStaged: (patch: Partial<StagedLightingState>, recordUndo?: boolean) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoCount: number;
+  redoCount: number;
   revertStaged: () => void;
   applyToKeyboard: (force?: boolean) => Promise<boolean>;
 
@@ -84,12 +103,14 @@ interface StudioContextValue {
   flashStats: FlashWriteSnapshot;
   resetFlashDedupe: () => void;
 
-  // LED Mapping
+  // LED Mapping & Calibration
   ledMapping: Record<string, number>;
+  ledCollisions: Array<{ ledIndex: number; keys: string[] }>;
   setKeyLedIndex: (keyId: string, ledIndex: number) => void;
   clearKeyLedIndex: (keyId: string) => void;
   resetAllLedMappings: () => void;
   importLedMapping: (map: Record<string, number>) => void;
+  applyStandardLedTemplate: () => void;
 
   // Profiles & Animations (IndexedDB)
   profiles: FireflyProfile[];
@@ -106,7 +127,11 @@ interface StudioContextValue {
   saveAnimationProject: (proj: AnimationProjectData) => Promise<void>;
   deleteAnimationProject: (id: string) => Promise<void>;
 
-  // Preferences & Toasts
+  // Backup / Restore & Preferences
+  exportWorkspaceBackup: () => Promise<FullWorkspaceBackup>;
+  restoreWorkspaceBackup: (backup: FullWorkspaceBackup) => Promise<void>;
+  resetPreferences: () => void;
+
   preferences: UserPreferences;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   pushRecentColor: (hex: string) => void;
@@ -129,6 +154,7 @@ const INITIAL_STAGED: StagedLightingState = {
   activeThemeName: 'Cyberpunk',
 };
 
+const MAX_UNDO_HISTORY = 50;
 const StudioContext = createContext<StudioContextValue | null>(null);
 
 function applyAccentCssVar(hex: string): void {
@@ -140,9 +166,17 @@ function applyAccentCssVar(hex: string): void {
   }
 }
 
+function cloneStaged(s: StagedLightingState): StagedLightingState {
+  return { ...s, palette: [...s.palette], perKey: { ...s.perKey } };
+}
+
 export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [nav, setNav] = useState<NavSection>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+  const [calibrationModalOpen, setCalibrationModalOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
 
   const [connectionState, setConnectionState] = useState<
     'disconnected' | 'connecting' | 'connected' | 'error'
@@ -153,6 +187,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [packetLog, setPacketLog] = useState<HidPacketRecord[]>([]);
 
   const [staged, setStaged] = useState<StagedLightingState>(INITIAL_STAGED);
+  const [undoStack, setUndoStack] = useState<StagedLightingState[]>([]);
+  const [redoStack, setRedoStack] = useState<StagedLightingState[]>([]);
   const [applied, setApplied] = useState<StagedLightingState | null>(null);
   const [isApplying, setIsApplying] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
@@ -161,6 +197,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [animations, setAnimations] = useState<AnimationProjectData[]>([]);
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [ledMapping, setLedMapping] = useState<Record<string, number>>({});
+  const [ledCollisions, setLedCollisions] = useState<Array<{ ledIndex: number; keys: string[] }>>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const writeManagerRef = useRef<FlashWriteManager | null>(null);
@@ -209,7 +246,76 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }
 
-  // Hydrate IndexedDB state on mount
+  const syncLedState = useCallback(() => {
+    const mgr = ledManagerRef.current!;
+    setLedMapping(mgr.getAll());
+    setLedCollisions(mgr.findCollisions());
+  }, []);
+
+  const hydrateAll = useCallback(async () => {
+    const wm = writeManagerRef.current!;
+    await wm.hydrate();
+    const [loadedProfiles, loadedAnims, loadedPrefs, loadedLed] = await Promise.all([
+      fireflyDb.listProfiles(),
+      fireflyDb.listAnimations(),
+      fireflyDb.getPreferences(),
+      fireflyDb.getLedMapping(),
+    ]);
+
+    setProfiles(loadedProfiles);
+
+    if (loadedAnims.length === 0) {
+      const starter = createProjectFromPreset('Cyberpunk', 8, 280);
+      await fireflyDb.saveAnimation(starter);
+      setAnimations([starter]);
+    } else {
+      setAnimations(loadedAnims);
+    }
+
+    setPreferences(loadedPrefs);
+    applyAccentCssVar(loadedPrefs.accentHex);
+
+    if (loadedLed) {
+      ledManagerRef.current!.loadFromData(loadedLed);
+      syncLedState();
+    }
+
+    const activeProf =
+      loadedProfiles.find((p) => p.id === loadedPrefs.activeProfileId) ?? loadedProfiles[0];
+    if (activeProf) {
+      setStaged({
+        mode: activeProf.mode,
+        brightness: activeProf.brightness,
+        speed: activeProf.speed,
+        direction: activeProf.direction,
+        colorSlot: activeProf.colorSlot,
+        customHex: activeProf.customHex,
+        palette:
+          activeProf.palette.length === 7 ? [...activeProf.palette] : [...DEFAULT_PALETTE_HEX],
+        perKey:
+          Object.keys(activeProf.perKey).length > 0
+            ? { ...activeProf.perKey }
+            : generatePerKeyDesign('Cyberpunk 2077'),
+        activeThemeName: activeProf.name,
+      });
+    }
+
+    // Optional silent auto-reconnect to already-authorized WebHID GK-37 (0 flash writes)
+    if (loadedPrefs.autoReconnect && controllerRef.current && !controllerRef.current.isConnected()) {
+      try {
+        const status = await controllerRef.current.reconnect();
+        if (status) {
+          setDeviceStatus(status);
+          setConnectionState('connected');
+          setIsSimulated(false);
+          setPacketLog([...controllerRef.current.packetLog]);
+        }
+      } catch {
+        // Silent ignore if device isn't plugged in
+      }
+    }
+  }, [syncLedState]);
+
   useEffect(() => {
     let alive = true;
     const wm = writeManagerRef.current!;
@@ -219,62 +325,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const cooldownTicker = setInterval(() => {
       if (alive) setFlashStats(wm.getSnapshot());
-    }, 500);
+    }, 350);
 
-    (async () => {
-      try {
-        await wm.hydrate();
-        const [loadedProfiles, loadedAnims, loadedPrefs, loadedLed] = await Promise.all([
-          fireflyDb.listProfiles(),
-          fireflyDb.listAnimations(),
-          fireflyDb.getPreferences(),
-          fireflyDb.getLedMapping(),
-        ]);
-
-        if (!alive) return;
-        setProfiles(loadedProfiles);
-
-        if (loadedAnims.length === 0) {
-          const starter = createProjectFromPreset('Cyberpunk', 8, 280);
-          await fireflyDb.saveAnimation(starter);
-          setAnimations([starter]);
-        } else {
-          setAnimations(loadedAnims);
-        }
-
-        setPreferences(loadedPrefs);
-        applyAccentCssVar(loadedPrefs.accentHex);
-
-        if (loadedLed) {
-          ledManagerRef.current!.loadFromData(loadedLed);
-          setLedMapping(ledManagerRef.current!.getAll());
-        }
-
-        const activeProf = loadedProfiles.find((p) => p.id === loadedPrefs.activeProfileId) ?? loadedProfiles[0];
-        if (activeProf) {
-          setStaged({
-            mode: activeProf.mode,
-            brightness: activeProf.brightness,
-            speed: activeProf.speed,
-            direction: activeProf.direction,
-            colorSlot: activeProf.colorSlot,
-            customHex: activeProf.customHex,
-            palette: activeProf.palette.length === 7 ? [...activeProf.palette] : [...DEFAULT_PALETTE_HEX],
-            perKey: Object.keys(activeProf.perKey).length > 0 ? { ...activeProf.perKey } : generatePerKeyDesign('Cyberpunk 2077'),
-            activeThemeName: activeProf.name,
-          });
-        }
-      } catch (err) {
-        console.warn('IndexedDB hydration warning:', err);
-      }
-    })();
+    void hydrateAll().catch((err) => console.warn('IndexedDB hydration warning:', err));
 
     return () => {
       alive = false;
       unsub();
       clearInterval(cooldownTicker);
     };
-  }, []);
+  }, [hydrateAll]);
 
   const syncPacketLog = useCallback(() => {
     if (controllerRef.current) {
@@ -378,16 +438,68 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [notify, syncPacketLog]);
 
-  const updateStaged = useCallback((patch: Partial<StagedLightingState>) => {
-    setStaged((prev) => ({ ...prev, ...patch }));
+  /** Send a single-LED calibration pulse via verified 0x12 + 0x33 (respects FlashGuard). */
+  const testSingleLedPulse = useCallback(
+    async (ledIndex: number, rgb: RGBTuple = [0, 229, 255]): Promise<boolean> => {
+      const ctrl = controllerRef.current!;
+      if (!ctrl.isConnected()) {
+        notify('Connect your GK-37 (or Simulator) to pulse a single LED.', 'warning');
+        return false;
+      }
+      try {
+        await ctrl.uploadPerKey({ [ledIndex]: rgb }, 63, true);
+        syncPacketLog();
+        setFlashStats(writeManagerRef.current!.getSnapshot());
+        return true;
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'LED pulse blocked by FlashGuard.', 'warning');
+        return false;
+      }
+    },
+    [notify, syncPacketLog]
+  );
+
+  // Staged edits with 50-step Undo/Redo history
+  const updateStaged = useCallback((patch: Partial<StagedLightingState>, recordUndo = true) => {
+    setStaged((prev) => {
+      if (recordUndo) {
+        setUndoStack((hist) => [...hist.slice(-(MAX_UNDO_HISTORY - 1)), cloneStaged(prev)]);
+        setRedoStack([]);
+      }
+      return { ...prev, ...patch };
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setUndoStack((hist) => {
+      if (hist.length === 0) return hist;
+      const previous = hist[hist.length - 1];
+      setStaged((cur) => {
+        setRedoStack((r) => [...r.slice(-(MAX_UNDO_HISTORY - 1)), cloneStaged(cur)]);
+        return previous;
+      });
+      return hist.slice(0, -1);
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const next = r[r.length - 1];
+      setStaged((cur) => {
+        setUndoStack((hist) => [...hist.slice(-(MAX_UNDO_HISTORY - 1)), cloneStaged(cur)]);
+        return next;
+      });
+      return r.slice(0, -1);
+    });
   }, []);
 
   const revertStaged = useCallback(() => {
     if (applied) {
-      setStaged({ ...applied, palette: [...applied.palette], perKey: { ...applied.perKey } });
+      updateStaged(cloneStaged(applied), true);
       notify('Reverted staged changes to last applied hardware state.', 'info');
     }
-  }, [applied, notify]);
+  }, [applied, notify, updateStaged]);
 
   const hasUnappliedChanges = useMemo(() => {
     if (!applied) return true;
@@ -416,9 +528,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (Object.keys(calibratedRgb).length === 0) {
             notify(
-              'Per-key upload blocked: 0 keys have calibrated LED indices. Map LED indices in Keyboard Studio → Calibration Mode first.',
+              'Per-key upload blocked: 0 keys calibrated. Open the Guided LED Calibration Wizard first.',
               'warning'
             );
+            setCalibrationModalOpen(true);
             return false;
           }
 
@@ -428,7 +541,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             notify('No changes to write — keyboard already matches this per-key state.', 'info');
             return false;
           }
-          setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+          setApplied(cloneStaged(staged));
           setLastSyncAt(Date.now());
           const extra =
             uncalibratedKeys.length > 0
@@ -464,11 +577,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         syncPacketLog();
         if (!res.written) {
           notify('State deduplicated — keyboard already has this exact configuration.', 'info');
-          setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+          setApplied(cloneStaged(staged));
           return false;
         }
 
-        setApplied({ ...staged, palette: [...staged.palette], perKey: { ...staged.perKey } });
+        setApplied(cloneStaged(staged));
         setLastSyncAt(Date.now());
         notify(
           `Applied ${staged.mode.replace('_', ' ')} to ${ctrl.isSimulated() ? 'Simulated GK-37' : 'GK-37 Hardware'}.`,
@@ -493,31 +606,46 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [notify]);
 
   // LED Mapping operations
-  const setKeyLedIndex = useCallback((keyId: string, ledIndex: number) => {
-    ledManagerRef.current!.setLedIndex(keyId, ledIndex);
-    setLedMapping(ledManagerRef.current!.getAll());
-  }, []);
+  const setKeyLedIndex = useCallback(
+    (keyId: string, ledIndex: number) => {
+      ledManagerRef.current!.setLedIndex(keyId, ledIndex, 'guided_sweep');
+      syncLedState();
+    },
+    [syncLedState]
+  );
 
-  const clearKeyLedIndex = useCallback((keyId: string) => {
-    ledManagerRef.current!.clearKey(keyId);
-    setLedMapping(ledManagerRef.current!.getAll());
-  }, []);
+  const clearKeyLedIndex = useCallback(
+    (keyId: string) => {
+      ledManagerRef.current!.clearKey(keyId);
+      syncLedState();
+    },
+    [syncLedState]
+  );
 
   const resetAllLedMappings = useCallback(() => {
     ledManagerRef.current!.resetAll();
-    setLedMapping({});
+    syncLedState();
     notify('All LED index calibrations cleared.', 'info');
-  }, [notify]);
+  }, [notify, syncLedState]);
 
   const importLedMapping = useCallback(
     (map: Record<string, number>) => {
-      ledManagerRef.current!.loadFromData(map);
+      ledManagerRef.current!.loadFromData({ version: 1, calibrated: map, source: 'imported' });
       void fireflyDb.saveLedMapping(ledManagerRef.current!.toData());
-      setLedMapping(ledManagerRef.current!.getAll());
+      syncLedState();
       notify(`Imported ${Object.keys(map).length} LED mappings.`, 'success');
     },
-    [notify]
+    [notify, syncLedState]
   );
+
+  const applyStandardLedTemplate = useCallback(() => {
+    ledManagerRef.current!.applyTemplate(STANDARD_HOLTEK_TKL_TEMPLATE);
+    syncLedState();
+    notify(
+      'Loaded 87-key Holtek TKL reference template. Verify indices on your board using Test Pulse.',
+      'warning'
+    );
+  }, [notify, syncLedState]);
 
   // Preferences
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
@@ -529,13 +657,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const resetPreferences = useCallback(() => {
+    const next = { ...DEFAULT_PREFERENCES, onboardingCompleted: true };
+    setPreferences(next);
+    applyAccentCssVar(next.accentHex);
+    void fireflyDb.savePreferences(next);
+    notify('Studio preferences reset to factory defaults.', 'info');
+  }, [notify]);
+
   const pushRecentColor = useCallback((hex: string) => {
     const upper = hex.toUpperCase();
     setPreferences((prev) => {
-      const nextRecent = [upper, ...prev.recentColors.filter((c) => c.toUpperCase() !== upper)].slice(
-        0,
-        12
-      );
+      const nextRecent = [
+        upper,
+        ...prev.recentColors.filter((c) => c.toUpperCase() !== upper),
+      ].slice(0, 12);
       const next = { ...prev, recentColors: nextRecent };
       void fireflyDb.savePreferences(next);
       return next;
@@ -570,7 +706,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Profiles
   const loadProfileToStage = useCallback(
     (profile: FireflyProfile) => {
-      setStaged({
+      updateStaged({
         mode: profile.type === 'per_key' ? 'per_key' : profile.mode,
         brightness: profile.brightness,
         speed: profile.speed,
@@ -584,7 +720,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updatePreferences({ activeProfileId: profile.id });
       notify(`Staged profile "${profile.name}". Click Apply to send to keyboard.`, 'info');
     },
-    [notify, staged.perKey, updatePreferences]
+    [notify, staged.perKey, updatePreferences, updateStaged]
   );
 
   const saveCurrentAsProfile = useCallback(
@@ -607,8 +743,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedAt: Date.now(),
       };
       const saved = await fireflyDb.saveProfile(prof);
-      const all = await fireflyDb.listProfiles();
-      setProfiles(all);
+      setProfiles(await fireflyDb.listProfiles());
       updatePreferences({ activeProfileId: saved.id });
       setStaged((prev) => ({ ...prev, activeThemeName: saved.name }));
       notify(`Saved profile "${saved.name}" to IndexedDB.`, 'success');
@@ -672,7 +807,6 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [notify]
   );
 
-  // Animations
   const saveAnimationProject = useCallback(
     async (proj: AnimationProjectData) => {
       await fireflyDb.saveAnimation(proj);
@@ -691,11 +825,30 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [notify]
   );
 
+  const exportWorkspaceBackup = useCallback(() => fireflyDb.exportFullBackup(), []);
+
+  const restoreWorkspaceBackup = useCallback(
+    async (backup: FullWorkspaceBackup) => {
+      await fireflyDb.importFullBackup(backup);
+      await hydrateAll();
+      notify('Full workspace backup restored from JSON.', 'success');
+    },
+    [hydrateAll, notify]
+  );
+
   const value: StudioContextValue = {
     nav,
     setNav,
+    sidebarCollapsed,
+    setSidebarCollapsed,
     deviceModalOpen,
     setDeviceModalOpen,
+    calibrationModalOpen,
+    setCalibrationModalOpen,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    shortcutsModalOpen,
+    setShortcutsModalOpen,
     connectionState,
     deviceStatus,
     connectionError,
@@ -707,21 +860,30 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     reconnectDevice,
     disconnectDevice,
     refreshStatus,
+    testSingleLedPulse,
     staged,
     applied,
     hasUnappliedChanges,
     isApplying,
     lastSyncAt,
     updateStaged,
+    undo,
+    redo,
+    canUndo: undoStack.length > 0,
+    canRedo: redoStack.length > 0,
+    undoCount: undoStack.length,
+    redoCount: redoStack.length,
     revertStaged,
     applyToKeyboard,
     flashStats,
     resetFlashDedupe,
     ledMapping,
+    ledCollisions,
     setKeyLedIndex,
     clearKeyLedIndex,
     resetAllLedMappings,
     importLedMapping,
+    applyStandardLedTemplate,
     profiles,
     activeProfileId: preferences.activeProfileId,
     loadProfileToStage,
@@ -734,6 +896,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     animations,
     saveAnimationProject,
     deleteAnimationProject,
+    exportWorkspaceBackup,
+    restoreWorkspaceBackup,
+    resetPreferences,
     preferences,
     updatePreferences,
     pushRecentColor,

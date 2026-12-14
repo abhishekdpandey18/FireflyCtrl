@@ -1,21 +1,34 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { BOARD_HEIGHT_U, BOARD_WIDTH_U, GK37_KEYS, KeyDef } from '../keyboard/layout';
+import { BOARD_HEIGHT_U, BOARD_WIDTH_U, GK37_KEYS, GK37_KEY_MAP, KeyDef } from '../keyboard/layout';
 
-export type KeyboardInteractionMode = 'select' | 'paint' | 'erase' | 'calibrate';
+export type KeyboardInteractionMode =
+  | 'select'
+  | 'paint'
+  | 'erase'
+  | 'eyedropper'
+  | 'fill'
+  | 'calibrate';
 
 interface KeyboardCanvasProps {
   keyColors: Record<string, string>;
+  onionSkinColors?: Record<string, string> | null;
+  pressedKeys?: Set<string>;
   selectedKeys?: Set<string>;
   onSelectionChange?: (next: Set<string>) => void;
   interactionMode?: KeyboardInteractionMode;
   activeColor?: string;
+  mirrorPaint?: boolean;
   onPaintKey?: (keyId: string, hex: string) => void;
   onEraseKey?: (keyId: string) => void;
+  onEyedropKey?: (keyId: string, hex: string) => void;
+  onFillKey?: (keyId: string) => void;
   onCalibrateKey?: (keyId: string) => void;
   ledMapping?: Record<string, number>;
   showCalibrationBadges?: boolean;
+  highContrast?: boolean;
   interactive?: boolean;
   compact?: boolean;
+  svgExternalRef?: React.MutableRefObject<SVGSVGElement | null>;
 }
 
 const UNIT = 56;
@@ -28,19 +41,26 @@ const VIEW_H = BOARD_HEIGHT_U * UNIT + PAD_Y * 2;
 
 export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
   keyColors,
+  onionSkinColors = null,
+  pressedKeys = new Set<string>(),
   selectedKeys = new Set<string>(),
   onSelectionChange,
   interactionMode = 'select',
   activeColor = '#00E5FF',
+  mirrorPaint = false,
   onPaintKey,
   onEraseKey,
+  onEyedropKey,
+  onFillKey,
   onCalibrateKey,
   ledMapping = {},
   showCalibrationBadges = false,
+  highContrast = false,
   interactive = true,
   compact = false,
+  svgExternalRef,
 }) => {
-  const svgRef = useRef<SVGSVGElement | null>(null);
+  const internalRef = useRef<SVGSVGElement | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [isPointerDown, setIsPointerDown] = useState(false);
   const [dragRect, setDragRect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(
@@ -48,8 +68,16 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
   );
   const lastClickedIdxRef = useRef<number | null>(null);
 
+  const setSvgRef = useCallback(
+    (node: SVGSVGElement | null) => {
+      internalRef.current = node;
+      if (svgExternalRef) svgExternalRef.current = node;
+    },
+    [svgExternalRef]
+  );
+
   const clientToSvgPoint = useCallback((clientX: number, clientY: number) => {
-    const svg = svgRef.current;
+    const svg = internalRef.current;
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
     const x = ((clientX - rect.left) / rect.width) * VIEW_W;
@@ -66,6 +94,15 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
       onCalibrateKey?.(k.keyId);
       return;
     }
+    if (interactionMode === 'eyedropper') {
+      const hex = keyColors[k.keyId] || '#00E5FF';
+      onEyedropKey?.(k.keyId, hex);
+      return;
+    }
+    if (interactionMode === 'fill') {
+      onFillKey?.(k.keyId);
+      return;
+    }
     if (interactionMode === 'paint') {
       onPaintKey?.(k.keyId, activeColor);
       return;
@@ -75,7 +112,6 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
       return;
     }
 
-    // Select mode
     if (!onSelectionChange) return;
     const next = new Set(selectedKeys);
     if (e.shiftKey && lastClickedIdxRef.current !== null) {
@@ -154,40 +190,60 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
     setDragRect(null);
   };
 
+  const hoveredDef = hoveredKey ? GK37_KEY_MAP[hoveredKey] : null;
+  const hoveredColor = hoveredKey ? keyColors[hoveredKey] || '#182032' : null;
+  const hoveredLed = hoveredKey ? ledMapping[hoveredKey] : undefined;
+
   return (
     <div
       className={`relative w-full select-none rounded-2xl border border-slate-800/90 bg-gradient-to-b from-[#111726] via-[#0c101b] to-[#080b12] shadow-2xl ${
         compact ? 'p-2.5' : 'p-4'
       }`}
     >
-      {/* Subtle chassis header strip */}
+      {/* Chassis header + floating contextual key inspector */}
       {!compact && (
-        <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
+        <div className="mb-2 flex min-h-[20px] flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium tracking-wider text-slate-500 uppercase">
           <div className="flex items-center gap-2">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent shadow-glow" />
             <span>COSMIC BYTE FIREFLY CB-GK-37 • 87-KEY ANSI TKL</span>
           </div>
-          <div className="flex items-center gap-3 font-mono text-[10px]">
-            <span className="flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> CAPS
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> SCRLK
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> WIN
-            </span>
-          </div>
+
+          {hoveredDef ? (
+            <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-obsidian-950/90 px-2.5 py-0.5 font-mono text-[10px] normal-case text-slate-300">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-white/25"
+                style={{ backgroundColor: hoveredColor ?? '#182032' }}
+              />
+              <strong className="text-white">{hoveredDef.label}</strong>
+              <span className="text-slate-500">({hoveredDef.group})</span>
+              <span className="text-accent">{hoveredColor?.toUpperCase()}</span>
+              <span className="text-slate-400">
+                LED: {typeof hoveredLed === 'number' ? `#${hoveredLed}` : 'Uncalibrated'}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 font-mono text-[10px]">
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> CAPS
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> SCRLK
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-600" /> WIN
+              </span>
+            </div>
+          )}
         </div>
       )}
 
       <svg
-        ref={svgRef}
+        ref={setSvgRef}
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
         className={`h-auto w-full ${
-          interactive && interactionMode === 'paint'
+          interactive && (interactionMode === 'paint' || interactionMode === 'eyedropper')
             ? 'cursor-crosshair'
-            : interactive && interactionMode === 'erase'
+            : interactive && (interactionMode === 'erase' || interactionMode === 'fill')
             ? 'cursor-cell'
             : interactive
             ? 'cursor-pointer'
@@ -222,7 +278,6 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
           </linearGradient>
         </defs>
 
-        {/* Recessed switch plate */}
         <rect
           x={10}
           y={10}
@@ -234,15 +289,33 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
           strokeWidth={1.5}
         />
 
-        {/* Render all 87 physical GK-37 keys */}
+        {/* Symmetry axis guide line when Mirror Paint is enabled */}
+        {mirrorPaint && (
+          <line
+            x1={VIEW_W / 2}
+            y1={14}
+            x2={VIEW_W / 2}
+            y2={VIEW_H - 14}
+            stroke="rgb(var(--accent-rgb))"
+            strokeWidth={1.5}
+            strokeDasharray="6 4"
+            opacity={0.55}
+          />
+        )}
+
         {GK37_KEYS.map((k, idx) => {
           const x = PAD_X + k.x * UNIT + GAP / 2;
           const y = PAD_Y + k.y * UNIT + GAP / 2;
           const w = k.w * UNIT - GAP;
           const h = k.h * UNIT - GAP;
           const color = keyColors[k.keyId] || '#182032';
-          const isLit = color.toLowerCase() !== '#141926' && color.toLowerCase() !== '#182032' && color.toLowerCase() !== '#000000';
+          const onionColor = onionSkinColors?.[k.keyId];
+          const isLit =
+            color.toLowerCase() !== '#141926' &&
+            color.toLowerCase() !== '#182032' &&
+            color.toLowerCase() !== '#000000';
           const isSelected = selectedKeys.has(k.keyId);
+          const isPressed = pressedKeys.has(k.keyId);
           const isHovered = hoveredKey === k.keyId;
           const ledIdx = ledMapping[k.keyId];
           const hasCal = typeof ledIdx === 'number';
@@ -252,17 +325,18 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
               key={k.keyId}
               onPointerDown={(e) => handleKeyPointerDown(e, k, idx)}
               onPointerEnter={() => handleKeyPointerEnter(k)}
+              transform={isPressed ? `translate(0, 1.5)` : undefined}
             >
               {/* Underglow LED bleed */}
-              {isLit && (
+              {(isLit || isPressed) && (
                 <rect
                   x={x - 1}
                   y={y - 1}
                   width={w + 2}
                   height={h + 2}
                   rx={8}
-                  fill={color}
-                  opacity={0.32}
+                  fill={isPressed ? '#FFFFFF' : color}
+                  opacity={isPressed ? 0.55 : 0.32}
                   filter="url(#rgbGlow)"
                 />
               )}
@@ -275,8 +349,18 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
                 height={h}
                 rx={7}
                 fill="#0b101b"
-                stroke={isSelected ? '#FFFFFF' : isHovered ? '#94A3B8' : isLit ? color : '#24304a'}
-                strokeWidth={isSelected ? 2.4 : isHovered ? 1.6 : 1.15}
+                stroke={
+                  isPressed
+                    ? '#FFFFFF'
+                    : isSelected
+                    ? '#FFFFFF'
+                    : isHovered
+                    ? '#94A3B8'
+                    : isLit
+                    ? color
+                    : '#24304a'
+                }
+                strokeWidth={isPressed || isSelected ? 2.5 : isHovered ? 1.6 : 1.15}
               />
 
               {/* Sculpted inner keycap surface */}
@@ -289,7 +373,20 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
                 fill="url(#keycapTop)"
               />
 
-              {/* Colored translucent LED diffuser bar along keycap rim */}
+              {/* Optional Animation Onion-Skin Ghost Overlay */}
+              {onionColor && !isLit && (
+                <rect
+                  x={x + 5}
+                  y={y + 4}
+                  width={w - 10}
+                  height={h - 11}
+                  rx={4}
+                  fill={onionColor}
+                  opacity={0.28}
+                />
+              )}
+
+              {/* Colored translucent LED diffuser bar */}
               <rect
                 x={x + 5}
                 y={y + h - 7}
@@ -300,28 +397,26 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
                 opacity={isLit ? 0.95 : 0.25}
               />
 
-              {/* Secondary legend (if any) */}
               {k.subLabel && (
                 <text
                   x={x + 10}
                   y={y + 15}
-                  fill={isLit ? color : '#64748b'}
+                  fill={highContrast ? '#FFFFFF' : isLit ? color : '#64748b'}
                   fontSize="9.5"
                   fontFamily="Inter, sans-serif"
                   fontWeight="600"
-                  opacity={0.7}
+                  opacity={highContrast ? 0.9 : 0.7}
                 >
                   {k.subLabel}
                 </text>
               )}
 
-              {/* Primary shine-through key legend */}
               <text
                 x={x + w / 2}
                 y={y + h / 2 + (k.subLabel ? 5 : 2)}
                 textAnchor="middle"
                 dominantBaseline="middle"
-                fill={isLit ? color : '#94a3b8'}
+                fill={highContrast ? '#FFFFFF' : isLit ? color : '#94a3b8'}
                 fontSize={k.label.length > 4 ? '10.5' : k.label.length > 2 ? '11.5' : '13'}
                 fontFamily="Inter, sans-serif"
                 fontWeight="700"
@@ -333,7 +428,6 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
                 {k.label}
               </text>
 
-              {/* LED calibration badge */}
               {showCalibrationBadges && (
                 <g style={{ pointerEvents: 'none' }}>
                   <rect
@@ -362,7 +456,6 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
           );
         })}
 
-        {/* Drag selection marquee */}
         {dragRect && (
           <rect
             x={Math.min(dragRect.x1, dragRect.x2)}
