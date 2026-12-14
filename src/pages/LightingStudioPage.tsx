@@ -3,6 +3,7 @@ import { Palette, Layers, Sparkles, Wand2, Heart } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { ColorWheel } from '../components/ColorWheel';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
+import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import { renderHardwareEffectFrame } from '../effects/effectEngine';
 import { applyGradientToKeys } from '../effects/generators';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
@@ -124,9 +125,10 @@ export const LightingStudioPage: React.FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
-      {/* Pinned Compact Keyboard Preview */}
-      <div className="studio-panel flex-shrink-0 p-2.5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Pinned Resizable Keyboard Preview */}
+      <ResizablePreviewShell
+        header={
+          <>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-white">Lighting Preview</span>
             {selectedKeys.size > 0 && (
@@ -169,17 +171,20 @@ export const LightingStudioPage: React.FC = () => {
               </button>
             )}
           </div>
-        </div>
-
-        <KeyboardCanvas
-          keyColors={previewColors}
-          selectedKeys={selectedKeys}
-          onSelectionChange={setSelectedKeys}
-          ledMapping={ledMapping}
-          highContrast={preferences.highContrastLegends}
-          maxHeightClass="max-h-[190px]"
-        />
-      </div>
+          </>
+        }
+      >
+        {(heightPx) => (
+          <KeyboardCanvas
+            keyColors={previewColors}
+            selectedKeys={selectedKeys}
+            onSelectionChange={setSelectedKeys}
+            ledMapping={ledMapping}
+            highContrast={preferences.highContrastLegends}
+            maxHeightPx={heightPx}
+          />
+        )}
+      </ResizablePreviewShell>
 
       {/* Bottom 3-Column Zero-Scroll Control Deck */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-2.5 overflow-hidden">

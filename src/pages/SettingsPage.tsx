@@ -48,6 +48,7 @@ export const SettingsPage: React.FC = () => {
     resetPreferences,
     flashStats,
     resetFlashDedupe,
+    resetFlashHistory,
     ledMapping,
     ledCollisions,
     importLedMapping,
@@ -320,9 +321,12 @@ export const SettingsPage: React.FC = () => {
           <ShieldCheck className="h-4 w-4 text-emerald-400" />
           FlashGuard Hardware Safety
         </h2>
-        <p className="text-xs leading-relaxed text-slate-400">
-          2.0s write cooldown • 60 writes/hr cap • state-hash dedupe.
-        </p>
+        <ToggleRow
+          label="Unlimited Writes (Disable 60/hr Cap)"
+          description="Removes hourly cap and cooldown on physical hardware writes (dedupe stays on)"
+          checked={preferences.flashGuardBypass}
+          onChange={(v) => updatePreferences({ flashGuardBypass: v })}
+        />
         <div className="grid grid-cols-3 gap-2.5 text-center">
           <div className="rounded-xl border border-slate-800 bg-obsidian-950 p-2">
             <div className="text-[11px] text-slate-400">Rolling Writes</div>
@@ -345,9 +349,14 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </div>
-        <button type="button" onClick={resetFlashDedupe} className="studio-btn text-xs">
-          Reset State Deduplication Hash
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={resetFlashDedupe} className="studio-btn text-xs">
+            Reset Dedupe Hash
+          </button>
+          <button type="button" onClick={resetFlashHistory} className="studio-btn text-xs">
+            Reset Write Counter
+          </button>
+        </div>
       </div>
 
       {/* LED Mapping Management */}

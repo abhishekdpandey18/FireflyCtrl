@@ -18,6 +18,7 @@ import {
   EffectCategory,
 } from '../effects/presets';
 import { generatePerKeyDesign } from '../effects/generators';
+import { MiniKeyboardPreview } from '../components/MiniKeyboardPreview';
 
 const CATEGORIES: Array<'All' | 'Favourites' | EffectCategory> = [
   'All',
@@ -269,28 +270,31 @@ export const EffectsLibraryPage: React.FC = () => {
                   isSelected ? 'border-accent/70 ring-1 ring-accent/40' : 'hover:border-slate-700'
                 }`}
               >
-                {/* Visual Thumbnail Strip */}
-                <div
-                  className={`relative h-20 w-full transition-all duration-700 ${
-                    animateThumb ? 'group-hover:brightness-110' : ''
-                  }`}
-                  style={{
-                    background: `linear-gradient(115deg, ${swatchColors.join(', ')})`,
-                    backgroundSize: animateThumb ? '160% 160%' : '100% 100%',
-                  }}
-                >
-                  <div className="absolute inset-0 bg-gradient-to-t from-obsidian-900 via-obsidian-900/30 to-transparent" />
-                  <div className="absolute left-3 top-3">
+                {/* Live Animated Mini Keyboard Thumbnail */}
+                <div className="relative bg-[#070a10] px-2 pt-8 pb-1.5">
+                  <div className="absolute left-2.5 top-2 z-10">
                     <ExecutionBadge execution={item.execution} />
                   </div>
                   <button
                     type="button"
                     onClick={() => toggleFavoriteEffect(item.id)}
-                    className="absolute right-3 top-3 rounded-lg bg-obsidian-950/70 p-1.5 text-slate-300 backdrop-blur hover:text-amber-300"
+                    className="absolute right-2.5 top-1.5 z-10 rounded-lg bg-obsidian-950/80 p-1 text-slate-300 backdrop-blur hover:text-amber-300"
                     title={isFav ? 'Remove Favourite' : 'Favourite Effect'}
                   >
                     <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-amber-300 text-amber-300' : ''}`} />
                   </button>
+                  <MiniKeyboardPreview
+                    mode={item.mode ?? 'wave'}
+                    brightness={paramBrightness}
+                    speed={item.speed ?? paramSpeed}
+                    direction={item.direction ?? 0}
+                    colorSlot={item.colorSlot ?? 'rainbow'}
+                    palette={item.palette ?? DEFAULT_PALETTE_HEX}
+                    designName={item.execution === 'per_key_static' ? item.design : undefined}
+                    animationPreset={item.execution === 'local_simulated' ? item.animationPreset : undefined}
+                    reducedMotion={!animateThumb && item.execution !== 'per_key_static'}
+                    height={82}
+                  />
                 </div>
 
                 <div className="flex flex-1 flex-col justify-between p-4">

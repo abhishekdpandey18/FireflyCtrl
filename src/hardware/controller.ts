@@ -29,6 +29,7 @@ export interface SetEffectOptions {
   customRgb8?: RGBTuple | null;
   paletteRgb8?: RGBTuple[] | null;
   force?: boolean;
+  bypassLimits?: boolean;
 }
 
 export class FireflyController {
@@ -185,9 +186,12 @@ export class FireflyController {
       palette_rgb6: paletteRgb6,
     };
 
+    const bypass = this.transport.isSimulated || Boolean(options.bypassLimits);
     const { shouldWrite, stateHash } = this.writeManager.checkAndPrepare(
       statePayload,
-      options.force ?? false
+      options.force ?? false,
+      undefined,
+      bypass
     );
     if (!shouldWrite) {
       return { written: false, stateHash };
@@ -227,7 +231,7 @@ export class FireflyController {
       note: `0x08 Set Mode (0x${mode.toString(16).toUpperCase().padStart(2, '0')})`,
     });
 
-    this.writeManager.recordWrite(stateHash);
+    if (!bypass) this.writeManager.recordWrite(stateHash);
     return { written: true, stateHash };
   }
 
@@ -235,7 +239,8 @@ export class FireflyController {
   public async uploadPerKey(
     ledColorsRgb8: Record<number, RGBTuple>,
     brightness = 63,
-    force = false
+    force = false,
+    isCalibrationPulse = false
   ): Promise<{ written: boolean; stateHash: string }> {
     if (!this.transport.isConnected()) {
       throw new Error('Keyboard is not connected.');
@@ -255,7 +260,8 @@ export class FireflyController {
       leds: normalized,
     };
 
-    const { shouldWrite, stateHash } = this.writeManager.checkAndPrepare(statePayload, force);
+    const isSim = this.transport.isSimulated;
+    const { shouldWrite, stateHash } = this.writeManager.checkAndPrepare(statePayload, force, undefined, isSim || isCalibrationPulse);
     if (!shouldWrite) {
       return { written: false, stateHash };
     }
@@ -293,7 +299,7 @@ export class FireflyController {
       note: '0x08 Activate Per-Key Static (0x33)',
     });
 
-    this.writeManager.recordWrite(stateHash);
+    if (!isSim && !isCalibrationPulse) this.writeManager.recordWrite(stateHash);
     return { written: true, stateHash };
   }
 }

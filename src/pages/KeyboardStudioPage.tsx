@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { KeyboardCanvas, KeyboardInteractionMode } from '../components/KeyboardCanvas';
+import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import {
   GK37_KEYS,
   GROUP_LABELS,
@@ -197,9 +198,10 @@ export const KeyboardStudioPage: React.FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
-      {/* Pinned Compact Interactive Keyboard Canvas */}
-      <div className="studio-panel flex-shrink-0 p-2.5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Pinned Resizable Interactive Keyboard Canvas */}
+      <ResizablePreviewShell
+        header={
+          <>
           <div className="flex flex-wrap items-center gap-1">
             {TOOLS.map(({ id, label, icon: Icon }) => (
               <button
@@ -265,26 +267,29 @@ export const KeyboardStudioPage: React.FC = () => {
               <Camera className="h-3 w-3 text-accent" /> PNG
             </button>
           </div>
-        </div>
-
-        <KeyboardCanvas
-          keyColors={staged.perKey}
-          selectedKeys={selectedKeys}
-          onSelectionChange={setSelectedKeys}
-          interactionMode={tool}
-          activeColor={brushColor}
-          mirrorPaint={mirrorPaint}
-          onPaintKey={paintSingleKey}
-          onEraseKey={eraseSingleKey}
-          onEyedropKey={handleEyedrop}
-          onFillKey={handleFill}
-          ledMapping={ledMapping}
-          showCalibrationBadges={tool === 'calibrate'}
-          highContrast={preferences.highContrastLegends}
-          maxHeightClass="max-h-[210px]"
-          svgExternalRef={svgRef}
-        />
-      </div>
+          </>
+        }
+      >
+        {(heightPx) => (
+          <KeyboardCanvas
+            keyColors={staged.perKey}
+            selectedKeys={selectedKeys}
+            onSelectionChange={setSelectedKeys}
+            interactionMode={tool}
+            activeColor={brushColor}
+            mirrorPaint={mirrorPaint}
+            onPaintKey={paintSingleKey}
+            onEraseKey={eraseSingleKey}
+            onEyedropKey={handleEyedrop}
+            onFillKey={handleFill}
+            ledMapping={ledMapping}
+            showCalibrationBadges={tool === 'calibrate'}
+            highContrast={preferences.highContrastLegends}
+            maxHeightPx={heightPx}
+            svgExternalRef={svgRef}
+          />
+        )}
+      </ResizablePreviewShell>
 
       {/* Bottom 12-Column Zero-Scroll Control Deck */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-2.5 overflow-hidden">

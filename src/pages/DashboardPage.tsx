@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
+import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import { renderHardwareEffectFrame } from '../effects/effectEngine';
 import { MODE_LABELS, ModeName } from '../hardware/protocol';
 import { QUICK_COLOR_PRESETS } from '../effects/presets';
@@ -167,9 +168,10 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* Pinned Compact Keyboard Preview */}
-      <div className="studio-panel flex-shrink-0 p-2.5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Pinned Resizable Keyboard Preview */}
+      <ResizablePreviewShell
+        header={
+          <>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-white">Live Preview</span>
             <span className="rounded-full bg-obsidian-950 px-2 py-0.5 font-mono text-[10px] text-accent">
@@ -238,17 +240,20 @@ export const DashboardPage: React.FC = () => {
               Off
             </button>
           </div>
-        </div>
-
-        <KeyboardCanvas
-          keyColors={previewColors}
-          pressedKeys={pressedKeys}
-          ledMapping={ledMapping}
-          highContrast={preferences.highContrastLegends}
-          interactive={false}
-          maxHeightClass="max-h-[205px]"
-        />
-      </div>
+          </>
+        }
+      >
+        {(heightPx) => (
+          <KeyboardCanvas
+            keyColors={previewColors}
+            pressedKeys={pressedKeys}
+            ledMapping={ledMapping}
+            highContrast={preferences.highContrastLegends}
+            interactive={false}
+            maxHeightPx={heightPx}
+          />
+        )}
+      </ResizablePreviewShell>
 
       {/* Bottom 12-Column Zero-Scroll Control Deck */}
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-2.5 overflow-hidden">
@@ -465,7 +470,7 @@ export const DashboardPage: React.FC = () => {
                 <span className="flex items-center gap-1 font-semibold text-emerald-300">
                   <ShieldCheck className="h-3 w-3" /> FlashGuard
                 </span>
-                <span className="font-mono text-slate-300">{remainingWrites} left / hr</span>
+                <span className="font-mono text-slate-300">{preferences.flashGuardBypass ? 'Unlimited' : `${remainingWrites} left / hr`}</span>
               </div>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                 <div

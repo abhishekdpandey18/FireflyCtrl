@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useStudio } from '../store/useStudioStore';
 import { KeyboardCanvas } from '../components/KeyboardCanvas';
+import { ResizablePreviewShell } from '../components/ResizablePreviewShell';
 import {
   AnimationProjectData,
   createFrameId,
@@ -258,9 +259,10 @@ export const AnimationStudioPage: React.FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-      {/* Pinned Compact Keyboard Preview + Transport Bar */}
-      <div className="studio-panel flex-shrink-0 p-2.5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+      {/* Pinned Resizable Keyboard Preview + Transport Bar */}
+      <ResizablePreviewShell
+        header={
+          <>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -371,18 +373,21 @@ export const AnimationStudioPage: React.FC = () => {
               <Save className="h-3 w-3 text-accent" /> Save
             </button>
           </div>
-        </div>
-
-        <KeyboardCanvas
-          keyColors={liveColors}
-          onionSkinColors={prevFrameColors}
-          interactionMode="paint"
-          activeColor={paintColor}
-          onPaintKey={paintKeyOnFrame}
-          highContrast={preferences.highContrastLegends}
-          maxHeightClass="max-h-[180px]"
-        />
-      </div>
+          </>
+        }
+      >
+        {(heightPx) => (
+          <KeyboardCanvas
+            keyColors={liveColors}
+            onionSkinColors={prevFrameColors}
+            interactionMode="paint"
+            activeColor={paintColor}
+            onPaintKey={paintKeyOnFrame}
+            highContrast={preferences.highContrastLegends}
+            maxHeightPx={heightPx}
+          />
+        )}
+      </ResizablePreviewShell>
 
       {/* Compact Horizontal Frame Timeline Strip */}
       <div className="studio-panel flex flex-shrink-0 items-center gap-2 px-3 py-2">

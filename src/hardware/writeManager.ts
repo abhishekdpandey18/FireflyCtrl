@@ -163,7 +163,8 @@ export class FlashWriteManager {
   public checkAndPrepare(
     statePayload: Record<string, unknown>,
     force = false,
-    nowSec?: number
+    nowSec?: number,
+    bypassLimits = false
   ): { shouldWrite: boolean; stateHash: string } {
     const cur = nowSec ?? Date.now() / 1000;
     const stateHash = hashStatePayload(statePayload);
@@ -173,7 +174,7 @@ export class FlashWriteManager {
     }
 
     this.prune(cur);
-    if (this.timestamps.length >= this.maxWritesPerHour) {
+    if (!bypassLimits && this.timestamps.length >= this.maxWritesPerHour) {
       throw new FlashWearLimitError(
         `Hourly flash limit reached (${this.maxWritesPerHour}/hr). Wait before sending another lighting write to protect keyboard flash.`,
         'HOURLY_LIMIT'
@@ -181,7 +182,7 @@ export class FlashWriteManager {
     }
 
     const waitSec = this.secondsUntilNextWrite(cur);
-    if (waitSec > 0) {
+    if (!bypassLimits && waitSec > 0) {
       throw new FlashWearLimitError(
         `Flash cooldown active: wait ${waitSec.toFixed(1)}s before next write.`,
         'COOLDOWN',
@@ -200,6 +201,14 @@ export class FlashWriteManager {
     this.lastWriteTime = cur;
     this.persist();
     this.emit(cur);
+  }
+
+  public resetHistory(): void {
+    this.timestamps = [];
+    this.lastStateHash = null;
+    this.lastWriteTime = null;
+    this.persist();
+    this.emit();
   }
 
   public resetDedupe(): void {

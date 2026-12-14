@@ -21,6 +21,7 @@ import {
   importProfileFromJson,
 } from '../storage/db';
 import { MODE_LABELS } from '../hardware/protocol';
+import { MiniKeyboardPreview } from '../components/MiniKeyboardPreview';
 
 type SortMode = 'favorites' | 'name' | 'recent';
 
@@ -38,6 +39,7 @@ export const ProfilesPage: React.FC = () => {
     importProfileObj,
     exportWorkspaceBackup,
     restoreWorkspaceBackup,
+    preferences,
     notify,
   } = useStudio();
 
@@ -318,12 +320,27 @@ export const ProfilesPage: React.FC = () => {
                     </button>
                   </div>
 
+                  {/* Live Animated Mini GK-37 Preview */}
+                  <div className="mt-2.5">
+                    <MiniKeyboardPreview
+                      mode={prof.mode}
+                      brightness={prof.brightness}
+                      speed={prof.speed}
+                      direction={prof.direction}
+                      colorSlot={prof.colorSlot}
+                      palette={prof.palette}
+                      perKey={prof.perKey}
+                      reducedMotion={preferences.reducedMotion}
+                      height={84}
+                    />
+                  </div>
+
                   {/* Palette strip */}
-                  <div className="mt-3 flex gap-1.5">
+                  <div className="mt-2 flex gap-1">
                     {prof.palette.map((hx, idx) => (
                       <span
                         key={`${hx}_${idx}`}
-                        className="h-4 flex-1 rounded border border-white/10"
+                        className="h-2 flex-1 rounded-sm border border-white/10"
                         style={{ backgroundColor: hx }}
                       />
                     ))}

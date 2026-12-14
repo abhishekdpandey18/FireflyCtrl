@@ -178,8 +178,8 @@ import { adjustPerKeySaturation, shiftPerKeyHue } from '../utils/colorTools';
 describe('FireflyCtrl Web v2.0.0 Versioning & Hue/Saturation Matrix Tools', () => {
   it('maintains consistent v2.0.0 app identity metadata', () => {
     expect(APP_NAME).toBe('FireflyCtrl Web');
-    expect(APP_VERSION).toBe('2.0.1');
-    expect(APP_FULL_TITLE).toBe('FireflyCtrl Web v2.0.1');
+    expect(APP_VERSION).toBe('2.0.3');
+    expect(APP_FULL_TITLE).toBe('FireflyCtrl Web v2.0.3');
   });
 
   it('shifts hue and adjusts saturation cleanly on per-key layouts', () => {

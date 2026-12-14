@@ -41,6 +41,8 @@ export interface UserPreferences {
   autoReconnect: boolean;
   showBeginnerTips: boolean;
   onboardingCompleted: boolean;
+  previewHeight: number;
+  flashGuardBypass: boolean;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -57,6 +59,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   autoReconnect: true,
   showBeginnerTips: false,
   onboardingCompleted: true,
+  previewHeight: 195,
+  flashGuardBypass: false,
 };
 
 export const DEFAULT_PROFILES: FireflyProfile[] = [

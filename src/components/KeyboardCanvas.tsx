@@ -29,6 +29,7 @@ interface KeyboardCanvasProps {
   interactive?: boolean;
   compact?: boolean;
   maxHeightClass?: string;
+  maxHeightPx?: number;
   svgExternalRef?: React.MutableRefObject<SVGSVGElement | null>;
 }
 
@@ -60,6 +61,7 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
   interactive = true,
   compact = false,
   maxHeightClass,
+  maxHeightPx,
   svgExternalRef,
 }) => {
   const internalRef = useRef<SVGSVGElement | null>(null);
@@ -228,7 +230,8 @@ export const KeyboardCanvas: React.FC<KeyboardCanvasProps> = ({
       <svg
         ref={setSvgRef}
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        className={`mx-auto block w-auto max-w-full ${maxHeightClass ?? (compact ? 'max-h-[185px]' : 'max-h-[215px]')} ${
+        style={maxHeightPx ? { maxHeight: `${maxHeightPx}px` } : undefined}
+        className={`mx-auto block w-auto max-w-full ${maxHeightPx ? '' : (maxHeightClass ?? (compact ? 'max-h-[185px]' : 'max-h-[215px]'))} ${
           interactive && (interactionMode === 'paint' || interactionMode === 'eyedropper')
             ? 'cursor-crosshair'
             : interactive && (interactionMode === 'erase' || interactionMode === 'fill')

@@ -211,7 +211,7 @@ const StudioShell: React.FC = () => {
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="h-3 w-3 text-emerald-400" />
               <span>
-                FlashGuard: {flashStats.writesLastHour}/{flashStats.maxWritesPerHour} hr
+                FlashGuard: {preferences.flashGuardBypass ? 'Unlimited' : `${flashStats.writesLastHour}/${flashStats.maxWritesPerHour} hr`}
               </span>
             </span>
           </div>

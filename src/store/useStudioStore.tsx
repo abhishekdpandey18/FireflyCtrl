@@ -104,6 +104,7 @@ interface StudioContextValue {
   // Flash Guard
   flashStats: FlashWriteSnapshot;
   resetFlashDedupe: () => void;
+  resetFlashHistory: () => void;
 
   // LED Mapping & Calibration
   ledMapping: Record<string, number>;
@@ -478,7 +479,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return false;
       }
       try {
-        await ctrl.uploadPerKey({ [ledIndex]: rgb }, 63, true);
+        await ctrl.uploadPerKey({ [ledIndex]: rgb }, 63, true, true);
         syncPacketLog();
         setFlashStats(writeManagerRef.current!.getSnapshot());
         return true;
@@ -566,7 +567,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return false;
           }
 
-          const res = await ctrl.uploadPerKey(calibratedRgb, staged.brightness, force);
+          const res = await ctrl.uploadPerKey(calibratedRgb, staged.brightness, force, preferences.flashGuardBypass);
           syncPacketLog();
           if (!res.written) {
             notify('No changes to write — keyboard already matches this per-key state.', 'info');
@@ -603,6 +604,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           customRgb8,
           paletteRgb8,
           force,
+          bypassLimits: preferences.flashGuardBypass,
         });
 
         syncPacketLog();
@@ -630,6 +632,12 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [staged, notify, syncPacketLog]
   );
+
+  const resetFlashHistory = useCallback(() => {
+    writeManagerRef.current?.resetHistory();
+    setFlashStats(writeManagerRef.current!.getSnapshot());
+    notify('FlashGuard write counter reset to 0/60.', 'info');
+  }, [notify]);
 
   const resetFlashDedupe = useCallback(() => {
     writeManagerRef.current?.resetDedupe();
@@ -988,6 +996,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     applyToKeyboard,
     flashStats,
     resetFlashDedupe,
+    resetFlashHistory,
     ledMapping,
 
     ledCollisions,
